@@ -1,0 +1,2083 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "FleetWise API",
+    "version": "0.1.0"
+  },
+  "paths": {
+    "/api/conversations": {
+      "post": {
+        "tags": [
+          "conversations"
+        ],
+        "summary": "Create Conversation",
+        "operationId": "create_conversation_api_conversations_post",
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConversationResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/conversations/{conversation_id}": {
+      "get": {
+        "tags": [
+          "conversations"
+        ],
+        "summary": "Get Conversation",
+        "operationId": "get_conversation_api_conversations__conversation_id__get",
+        "parameters": [
+          {
+            "name": "conversation_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Conversation Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConversationResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/conversations/{conversation_id}/profile": {
+      "patch": {
+        "tags": [
+          "conversations"
+        ],
+        "summary": "Patch Profile",
+        "operationId": "patch_profile_api_conversations__conversation_id__profile_patch",
+        "parameters": [
+          {
+            "name": "conversation_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Conversation Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProfilePatchRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConversationResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/conversations/{conversation_id}/compare": {
+      "post": {
+        "tags": [
+          "conversations"
+        ],
+        "summary": "Compare Alternatives",
+        "operationId": "compare_alternatives_api_conversations__conversation_id__compare_post",
+        "parameters": [
+          {
+            "name": "conversation_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Conversation Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CompareRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConversationResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/conversations/{conversation_id}/rep-contact": {
+      "put": {
+        "tags": [
+          "conversations"
+        ],
+        "summary": "Set Rep Contact",
+        "description": "Q2: write-only for the employee - never echoed back by this endpoint\nor included in ``GET .../{id}`` (SEC-08).",
+        "operationId": "set_rep_contact_api_conversations__conversation_id__rep_contact_put",
+        "parameters": [
+          {
+            "name": "conversation_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Conversation Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RepContactRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/catalogue": {
+      "get": {
+        "tags": [
+          "catalogue"
+        ],
+        "summary": "List Catalogue",
+        "operationId": "list_catalogue_api_catalogue_get",
+        "parameters": [
+          {
+            "name": "group",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Group"
+            }
+          },
+          {
+            "name": "familyEligible",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Familyeligible"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/CatalogueCarResponse"
+                  },
+                  "title": "Response List Catalogue Api Catalogue Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/occupations": {
+      "get": {
+        "tags": [
+          "occupations"
+        ],
+        "summary": "List Occupations",
+        "operationId": "list_occupations_api_occupations_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/OccupationResponse"
+                  },
+                  "type": "array",
+                  "title": "Response List Occupations Api Occupations Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/vehicles/value-of-use": {
+      "get": {
+        "tags": [
+          "vehicles"
+        ],
+        "summary": "Get Value Of Use",
+        "operationId": "get_value_of_use_api_vehicles_value_of_use_get",
+        "parameters": [
+          {
+            "name": "regYear",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Regyear"
+            }
+          },
+          {
+            "name": "typeCode",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Typecode"
+            }
+          },
+          {
+            "name": "manufacturerCode",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Manufacturercode"
+            }
+          },
+          {
+            "name": "modelCode",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Modelcode"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VehicleRowResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/vehicles/search": {
+      "get": {
+        "tags": [
+          "vehicles"
+        ],
+        "summary": "Search",
+        "operationId": "search_api_vehicles_search_get",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Q"
+            }
+          },
+          {
+            "name": "regYear",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Regyear"
+            }
+          },
+          {
+            "name": "typeCode",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Typecode"
+            }
+          },
+          {
+            "name": "modelDescription",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Modeldescription"
+            }
+          },
+          {
+            "name": "listPrice",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Listprice"
+            }
+          },
+          {
+            "name": "valueOfUse",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Valueofuse"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VehicleSearchResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/rep/questions": {
+      "get": {
+        "tags": [
+          "rep"
+        ],
+        "summary": "List Questions",
+        "operationId": "list_questions_api_rep_questions_get",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": "open",
+              "title": "Status"
+            }
+          },
+          {
+            "name": "x-rep-token",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Rep-Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/RepQuestionSummary"
+                  },
+                  "title": "Response List Questions Api Rep Questions Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/rep/questions/{question_id}": {
+      "get": {
+        "tags": [
+          "rep"
+        ],
+        "summary": "Get Question",
+        "operationId": "get_question_api_rep_questions__question_id__get",
+        "parameters": [
+          {
+            "name": "question_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Question Id"
+            }
+          },
+          {
+            "name": "x-rep-token",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Rep-Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RepQuestionDetailResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/rep/questions/{question_id}/answer": {
+      "post": {
+        "tags": [
+          "rep"
+        ],
+        "summary": "Answer Question",
+        "operationId": "answer_question_api_rep_questions__question_id__answer_post",
+        "parameters": [
+          {
+            "name": "question_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Question Id"
+            }
+          },
+          {
+            "name": "x-rep-token",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Rep-Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RepAnswerRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RepQuestionDetailResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/health": {
+      "get": {
+        "summary": "Health",
+        "operationId": "health_api_health_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "title": "Response Health Api Health Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "AlternativeChoice-Input": {
+        "properties": {
+          "choice": {
+            "type": "string",
+            "pattern": "^CAR-\\d{2}$|^waiver$",
+            "title": "Choice"
+          },
+          "participationOverride": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Participationoverride"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "choice"
+        ],
+        "title": "AlternativeChoice",
+        "description": "BR-16: an alternative is a catalogue car or a waiver, never a free-form\nvehicle. ``participation_override`` lets a disputed/rep-answered\nparticipation (BR-11) replace the catalogue default for one alternative."
+      },
+      "AlternativeChoice-Output": {
+        "properties": {
+          "choice": {
+            "type": "string",
+            "pattern": "^CAR-\\d{2}$|^waiver$",
+            "title": "Choice"
+          },
+          "participationOverride": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Participationoverride"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "choice"
+        ],
+        "title": "AlternativeChoice",
+        "description": "BR-16: an alternative is a catalogue car or a waiver, never a free-form\nvehicle. ``participation_override`` lets a disputed/rep-answered\nparticipation (BR-11) replace the catalogue default for one alternative."
+      },
+      "AlternativeResponse": {
+        "properties": {
+          "choice": {
+            "type": "string",
+            "title": "Choice"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          },
+          "eligible": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Eligible"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "netDisplay": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Netdisplay"
+          },
+          "diffDisplay": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Diffdisplay"
+          },
+          "explanation": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Explanation"
+          }
+        },
+        "type": "object",
+        "required": [
+          "choice",
+          "label",
+          "eligible",
+          "reason",
+          "netDisplay",
+          "diffDisplay",
+          "explanation"
+        ],
+        "title": "AlternativeResponse"
+      },
+      "BreakdownResponse": {
+        "properties": {
+          "gross": {
+            "$ref": "#/components/schemas/MoneyValue"
+          },
+          "valueOfUse": {
+            "$ref": "#/components/schemas/MoneyValue"
+          },
+          "maintenance": {
+            "$ref": "#/components/schemas/MoneyValue"
+          },
+          "electricGross": {
+            "$ref": "#/components/schemas/MoneyValue"
+          },
+          "taxable": {
+            "$ref": "#/components/schemas/MoneyValue"
+          },
+          "taxRaw": {
+            "$ref": "#/components/schemas/MoneyValue"
+          },
+          "credits": {
+            "$ref": "#/components/schemas/MoneyValue"
+          },
+          "incomeTax": {
+            "$ref": "#/components/schemas/MoneyValue"
+          },
+          "nationalInsurance": {
+            "$ref": "#/components/schemas/MoneyValue"
+          },
+          "health": {
+            "$ref": "#/components/schemas/MoneyValue"
+          },
+          "pension": {
+            "$ref": "#/components/schemas/MoneyValue"
+          },
+          "studyFund": {
+            "$ref": "#/components/schemas/MoneyValue"
+          },
+          "participation": {
+            "$ref": "#/components/schemas/MoneyValue"
+          },
+          "familyShare": {
+            "$ref": "#/components/schemas/MoneyValue"
+          },
+          "net": {
+            "$ref": "#/components/schemas/MoneyValue"
+          }
+        },
+        "type": "object",
+        "required": [
+          "gross",
+          "valueOfUse",
+          "maintenance",
+          "electricGross",
+          "taxable",
+          "taxRaw",
+          "credits",
+          "incomeTax",
+          "nationalInsurance",
+          "health",
+          "pension",
+          "studyFund",
+          "participation",
+          "familyShare",
+          "net"
+        ],
+        "title": "BreakdownResponse"
+      },
+      "CatalogueCarResponse": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "group": {
+            "type": "string",
+            "title": "Group"
+          },
+          "manufacturerName": {
+            "type": "string",
+            "title": "Manufacturername"
+          },
+          "modelName": {
+            "type": "string",
+            "title": "Modelname"
+          },
+          "modelDescription": {
+            "type": "string",
+            "title": "Modeldescription"
+          },
+          "regYear": {
+            "type": "string",
+            "title": "Regyear"
+          },
+          "drive": {
+            "type": "string",
+            "title": "Drive"
+          },
+          "listPrice": {
+            "type": "integer",
+            "title": "Listprice"
+          },
+          "valueOfUse": {
+            "type": "integer",
+            "title": "Valueofuse"
+          },
+          "companyCost": {
+            "type": "integer",
+            "title": "Companycost"
+          },
+          "employeeParticipationDefault": {
+            "type": "integer",
+            "title": "Employeeparticipationdefault"
+          },
+          "isFamilyCar": {
+            "type": "boolean",
+            "title": "Isfamilycar"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "group",
+          "manufacturerName",
+          "modelName",
+          "modelDescription",
+          "regYear",
+          "drive",
+          "listPrice",
+          "valueOfUse",
+          "companyCost",
+          "employeeParticipationDefault",
+          "isFamilyCar"
+        ],
+        "title": "CatalogueCarResponse"
+      },
+      "CompareRequest": {
+        "properties": {
+          "alternatives": {
+            "items": {
+              "$ref": "#/components/schemas/AlternativeChoice-Input"
+            },
+            "type": "array",
+            "title": "Alternatives"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "alternatives"
+        ],
+        "title": "CompareRequest",
+        "description": "POST .../compare: replaces the alternative list wholesale (BR-16)."
+      },
+      "ConversationResponse": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "stateVersion": {
+            "type": "integer",
+            "title": "Stateversion"
+          },
+          "busy": {
+            "type": "boolean",
+            "title": "Busy"
+          },
+          "profile": {
+            "$ref": "#/components/schemas/ProfileState-Output"
+          },
+          "current": {
+            "anyOf": [
+              {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/CurrentCatalogueCar-Output"
+                  },
+                  {
+                    "$ref": "#/components/schemas/CurrentResolvedVehicle-Output"
+                  },
+                  {
+                    "$ref": "#/components/schemas/CurrentWaiver-Output"
+                  },
+                  {
+                    "$ref": "#/components/schemas/CurrentNoCar"
+                  }
+                ],
+                "discriminator": {
+                  "propertyName": "kind",
+                  "mapping": {
+                    "catalogue_car": "#/components/schemas/CurrentCatalogueCar-Output",
+                    "no_car": "#/components/schemas/CurrentNoCar",
+                    "resolved_vehicle": "#/components/schemas/CurrentResolvedVehicle-Output",
+                    "waiver": "#/components/schemas/CurrentWaiver-Output"
+                  }
+                }
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current"
+          },
+          "alternatives": {
+            "items": {
+              "$ref": "#/components/schemas/AlternativeChoice-Output"
+            },
+            "type": "array",
+            "title": "Alternatives"
+          },
+          "missingFields": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Missingfields"
+          },
+          "profileConsistency": {
+            "$ref": "#/components/schemas/ProfileConsistencyResponse"
+          },
+          "today": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TodayResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "alternativeResults": {
+            "items": {
+              "$ref": "#/components/schemas/AlternativeResponse"
+            },
+            "type": "array",
+            "title": "Alternativeresults"
+          },
+          "openQuestions": {
+            "items": {
+              "$ref": "#/components/schemas/RepQuestionSummary"
+            },
+            "type": "array",
+            "title": "Openquestions"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "status",
+          "stateVersion",
+          "busy",
+          "profile",
+          "current",
+          "alternatives",
+          "missingFields",
+          "profileConsistency",
+          "today",
+          "alternativeResults",
+          "openQuestions"
+        ],
+        "title": "ConversationResponse"
+      },
+      "CurrentCatalogueCar-Input": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "catalogue_car",
+            "title": "Kind",
+            "default": "catalogue_car"
+          },
+          "carId": {
+            "type": "string",
+            "pattern": "^CAR-\\d{2}$",
+            "title": "Carid"
+          },
+          "confirmedRegYear": {
+            "type": "string",
+            "title": "Confirmedregyear"
+          },
+          "participation": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Participation"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "carId",
+          "confirmedRegYear"
+        ],
+        "title": "CurrentCatalogueCar",
+        "description": "DATA-11 step 1: a catalogue pick, accepted only once the registration\nyear is confirmed against the catalogue row (checked in ``compute.py``)."
+      },
+      "CurrentCatalogueCar-Output": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "catalogue_car",
+            "title": "Kind",
+            "default": "catalogue_car"
+          },
+          "carId": {
+            "type": "string",
+            "pattern": "^CAR-\\d{2}$",
+            "title": "Carid"
+          },
+          "confirmedRegYear": {
+            "type": "string",
+            "title": "Confirmedregyear"
+          },
+          "participation": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Participation"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "carId",
+          "confirmedRegYear"
+        ],
+        "title": "CurrentCatalogueCar",
+        "description": "DATA-11 step 1: a catalogue pick, accepted only once the registration\nyear is confirmed against the catalogue row (checked in ``compute.py``)."
+      },
+      "CurrentNoCar": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "no_car",
+            "title": "Kind",
+            "default": "no_car"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "CurrentNoCar"
+      },
+      "CurrentResolvedVehicle-Input": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "resolved_vehicle",
+            "title": "Kind",
+            "default": "resolved_vehicle"
+          },
+          "regYear": {
+            "type": "string",
+            "title": "Regyear"
+          },
+          "vehicleTypeCode": {
+            "type": "string",
+            "title": "Vehicletypecode"
+          },
+          "manufacturerCode": {
+            "type": "string",
+            "title": "Manufacturercode"
+          },
+          "modelCode": {
+            "type": "string",
+            "title": "Modelcode"
+          },
+          "participation": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Participation"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "regYear",
+          "vehicleTypeCode",
+          "manufacturerCode",
+          "modelCode"
+        ],
+        "title": "CurrentResolvedVehicle",
+        "description": "A non-catalogue current car, already identity-resolved to one CSV row\n(DATA-11 step 4) by a prior ``/api/vehicles/search`` + narrowing pass."
+      },
+      "CurrentResolvedVehicle-Output": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "resolved_vehicle",
+            "title": "Kind",
+            "default": "resolved_vehicle"
+          },
+          "regYear": {
+            "type": "string",
+            "title": "Regyear"
+          },
+          "vehicleTypeCode": {
+            "type": "string",
+            "title": "Vehicletypecode"
+          },
+          "manufacturerCode": {
+            "type": "string",
+            "title": "Manufacturercode"
+          },
+          "modelCode": {
+            "type": "string",
+            "title": "Modelcode"
+          },
+          "participation": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Participation"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "regYear",
+          "vehicleTypeCode",
+          "manufacturerCode",
+          "modelCode"
+        ],
+        "title": "CurrentResolvedVehicle",
+        "description": "A non-catalogue current car, already identity-resolved to one CSV row\n(DATA-11 step 4) by a prior ``/api/vehicles/search`` + narrowing pass."
+      },
+      "CurrentWaiver-Input": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "waiver",
+            "title": "Kind",
+            "default": "waiver"
+          },
+          "maintenance": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Maintenance"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "maintenance"
+        ],
+        "title": "CurrentWaiver"
+      },
+      "CurrentWaiver-Output": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "waiver",
+            "title": "Kind",
+            "default": "waiver"
+          },
+          "maintenance": {
+            "type": "string",
+            "title": "Maintenance"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "maintenance"
+        ],
+        "title": "CurrentWaiver"
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "type": "array",
+            "title": "Detail"
+          }
+        },
+        "type": "object",
+        "title": "HTTPValidationError"
+      },
+      "MoneyValue": {
+        "properties": {
+          "value": {
+            "type": "string",
+            "title": "Value"
+          },
+          "display": {
+            "type": "integer",
+            "title": "Display"
+          }
+        },
+        "type": "object",
+        "required": [
+          "value",
+          "display"
+        ],
+        "title": "MoneyValue"
+      },
+      "OccupationResponse": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "group": {
+            "type": "string",
+            "title": "Group"
+          },
+          "carMandatory": {
+            "type": "boolean",
+            "title": "Carmandatory"
+          },
+          "waiverAllowed": {
+            "type": "boolean",
+            "title": "Waiverallowed"
+          },
+          "maintenanceAmount": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Maintenanceamount"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "group",
+          "carMandatory",
+          "waiverAllowed",
+          "maintenanceAmount"
+        ],
+        "title": "OccupationResponse"
+      },
+      "ProfileConsistencyResponse": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "consistent",
+              "missing",
+              "not_in_table",
+              "mismatch"
+            ],
+            "title": "Status"
+          },
+          "tableGroup": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tablegroup"
+          }
+        },
+        "type": "object",
+        "required": [
+          "status",
+          "tableGroup"
+        ],
+        "title": "ProfileConsistencyResponse"
+      },
+      "ProfilePatchRequest": {
+        "properties": {
+          "profile": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProfileState-Input"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "current": {
+            "anyOf": [
+              {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/CurrentCatalogueCar-Input"
+                  },
+                  {
+                    "$ref": "#/components/schemas/CurrentResolvedVehicle-Input"
+                  },
+                  {
+                    "$ref": "#/components/schemas/CurrentWaiver-Input"
+                  },
+                  {
+                    "$ref": "#/components/schemas/CurrentNoCar"
+                  }
+                ],
+                "discriminator": {
+                  "propertyName": "kind",
+                  "mapping": {
+                    "catalogue_car": "#/components/schemas/CurrentCatalogueCar-Input",
+                    "no_car": "#/components/schemas/CurrentNoCar",
+                    "resolved_vehicle": "#/components/schemas/CurrentResolvedVehicle-Input",
+                    "waiver": "#/components/schemas/CurrentWaiver-Input"
+                  }
+                }
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current"
+          },
+          "clearCurrent": {
+            "type": "boolean",
+            "title": "Clearcurrent",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "ProfilePatchRequest",
+        "description": "PATCH .../profile: a partial update, merged onto the stored profile and\ncurrent situation (UIE-05). A field set to ``null`` explicitly clears it;\nan omitted field is left unchanged."
+      },
+      "ProfileState-Input": {
+        "properties": {
+          "group": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Group"
+          },
+          "occupation": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Occupation"
+          },
+          "baseSalary": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Basesalary"
+          },
+          "commissions": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Commissions"
+          },
+          "bonus": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bonus"
+          },
+          "pensionRatePercent": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 100.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pensionratepercent"
+          },
+          "studyFundRatePercent": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 100.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Studyfundratepercent"
+          },
+          "creditPoints": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Creditpoints"
+          },
+          "childrenUpToMaxAge": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Childrenuptomaxage"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "ProfileState",
+        "description": "UIE-05/AGENT-10: every field is optional while the agent/employee is\nstill filling it in; ``missing_fields`` (domain) says what is still open."
+      },
+      "ProfileState-Output": {
+        "properties": {
+          "group": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Group"
+          },
+          "occupation": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Occupation"
+          },
+          "baseSalary": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Basesalary"
+          },
+          "commissions": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Commissions"
+          },
+          "bonus": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bonus"
+          },
+          "pensionRatePercent": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pensionratepercent"
+          },
+          "studyFundRatePercent": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Studyfundratepercent"
+          },
+          "creditPoints": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Creditpoints"
+          },
+          "childrenUpToMaxAge": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Childrenuptomaxage"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "ProfileState",
+        "description": "UIE-05/AGENT-10: every field is optional while the agent/employee is\nstill filling it in; ``missing_fields`` (domain) says what is still open."
+      },
+      "RepAnswerRequest": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "participation_amount",
+              "vehicle_identification",
+              "profile_consistency",
+              "free_text"
+            ],
+            "title": "Kind"
+          },
+          "answer": {
+            "type": "object",
+            "title": "Answer"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "kind"
+        ],
+        "title": "RepAnswerRequest",
+        "description": "POST /api/rep/questions/{id}/answer: the kind-specific answer plus an\noptional free-text note (UIR-02). ``kind`` must match the question's own\nkind - checked by the handler, not by this permissive envelope, so a\nwrong-kind payload still reports a precise 422."
+      },
+      "RepContactRequest": {
+        "properties": {
+          "employeeNumber": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Employeenumber"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "employeeNumber"
+        ],
+        "title": "RepContactRequest"
+      },
+      "RepQuestionDetailResponse": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "conversationId": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Conversationid"
+          },
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "context": {
+            "type": "object",
+            "title": "Context"
+          },
+          "questionText": {
+            "type": "string",
+            "title": "Questiontext"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Createdat"
+          },
+          "answeredAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Answeredat"
+          },
+          "repContact": {
+            "anyOf": [
+              {
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Repcontact"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "conversationId",
+          "kind",
+          "context",
+          "questionText",
+          "status",
+          "createdAt",
+          "answeredAt"
+        ],
+        "title": "RepQuestionDetailResponse"
+      },
+      "RepQuestionSummary": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "questionText": {
+            "type": "string",
+            "title": "Questiontext"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Createdat"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "questionText",
+          "status",
+          "createdAt"
+        ],
+        "title": "RepQuestionSummary"
+      },
+      "TodayResponse": {
+        "properties": {
+          "netDisplay": {
+            "type": "integer",
+            "title": "Netdisplay"
+          },
+          "breakdown": {
+            "$ref": "#/components/schemas/BreakdownResponse"
+          }
+        },
+        "type": "object",
+        "required": [
+          "netDisplay",
+          "breakdown"
+        ],
+        "title": "TodayResponse"
+      },
+      "ValidationError": {
+        "properties": {
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Location"
+          },
+          "msg": {
+            "type": "string",
+            "title": "Message"
+          },
+          "type": {
+            "type": "string",
+            "title": "Error Type"
+          }
+        },
+        "type": "object",
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError"
+      },
+      "VehicleRowResponse": {
+        "properties": {
+          "regYear": {
+            "type": "string",
+            "title": "Regyear"
+          },
+          "vehicleTypeCode": {
+            "type": "string",
+            "title": "Vehicletypecode"
+          },
+          "manufacturerCode": {
+            "type": "string",
+            "title": "Manufacturercode"
+          },
+          "manufacturerName": {
+            "type": "string",
+            "title": "Manufacturername"
+          },
+          "modelCode": {
+            "type": "string",
+            "title": "Modelcode"
+          },
+          "modelDescription": {
+            "type": "string",
+            "title": "Modeldescription"
+          },
+          "commercialName": {
+            "type": "string",
+            "title": "Commercialname"
+          },
+          "driveCode": {
+            "type": "string",
+            "title": "Drivecode"
+          },
+          "listPrice": {
+            "type": "integer",
+            "title": "Listprice"
+          },
+          "valueOfUse": {
+            "type": "integer",
+            "title": "Valueofuse"
+          }
+        },
+        "type": "object",
+        "required": [
+          "regYear",
+          "vehicleTypeCode",
+          "manufacturerCode",
+          "manufacturerName",
+          "modelCode",
+          "modelDescription",
+          "commercialName",
+          "driveCode",
+          "listPrice",
+          "valueOfUse"
+        ],
+        "title": "VehicleRowResponse"
+      },
+      "VehicleSearchResponse": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "resolved",
+              "equivalent_candidates",
+              "ambiguous",
+              "not_found"
+            ],
+            "title": "Status"
+          },
+          "candidates": {
+            "items": {
+              "$ref": "#/components/schemas/VehicleRowResponse"
+            },
+            "type": "array",
+            "title": "Candidates"
+          },
+          "distinguishingAttributes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Distinguishingattributes"
+          }
+        },
+        "type": "object",
+        "required": [
+          "status",
+          "candidates",
+          "distinguishingAttributes"
+        ],
+        "title": "VehicleSearchResponse"
+      }
+    }
+  }
+}

@@ -22,6 +22,9 @@ class Settings(BaseSettings):
 
     # Database
     database_url: str = "postgresql+psycopg://fleetwise:fleetwise@localhost:5433/fleetwise"
+    # A separate database so integration/API tests never touch dev data; created
+    # on demand (tests/integration/db_test_support.py) via the same server.
+    test_database_url: str = "postgresql+psycopg://fleetwise:fleetwise@localhost:5433/fleetwise_test"
 
     # Representative access
     rep_access_token: str = "dev-rep-token"

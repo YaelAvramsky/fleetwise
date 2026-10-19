@@ -2,12 +2,15 @@
 
 A Hebrew (RTL) chatbot that tells an employee what happens to their net salary if they switch car, go electric, take the large-family track, or give up the car. See [SPEC.md](SPEC.md) for the full requirements and [PLAN.md](PLAN.md) for the phased implementation plan this repository follows.
 
-**Status:** Phase 3 (Calculation and eligibility engine) — the rules config and
-every supplied data file (value-of-use CSV, catalogue, occupations) load into
-typed, validated, read-only lookups at startup (Phase 2), and a pure,
-deterministic engine (`backend/app/domain/`) now computes net pay, eligibility,
-and Hebrew explanations for every one of the 6 reference employees exactly.
-The conversational agent, persistence/API layer, and UI screens are Phases 4-7.
+**Status:** Phase 4 (Persistence and REST API) — on top of the deterministic
+engine (Phase 3) and the data loaders (Phase 2), every non-agent endpoint now
+exists and is backed by PostgreSQL: creating a conversation, correcting
+profile/current-car data, replacing the compared alternatives, the catalogue/
+occupations/vehicle-lookup endpoints, and the full representative
+question-and-answer flow (`docs/API.md` is the contract). State survives a
+restart, and two concurrent writers to the same conversation or the same rep
+question resolve to exactly one winner (PER-05). The conversational agent and
+the employee/representative UI screens are Phases 5-7.
 
 ## Stack
 
@@ -52,16 +55,18 @@ npm --prefix frontend run dev
 ## Verifying (the gate command)
 
 ```powershell
-powershell -NoProfile -File scripts\check.ps1 -Phase 3
+powershell -NoProfile -File scripts\check.ps1 -Phase 4
 ```
 
-`check.ps1 -Phase N` runs every check introduced at phase ≤ N, in order, and stops at the first failure. It is the single command that must exit 0 before a phase is considered complete (see `PLAN.md` §14).
+`check.ps1 -Phase N` runs every check introduced at phase ≤ N, in order, and stops at the first failure. It is the single command that must exit 0 before a phase is considered complete (see `PLAN.md` §14). From `-Phase 4` on, it starts `docker compose up -d db` itself and waits for it to report healthy before running the test suite, so you do not need to start it by hand first (it is still fine to leave it running from the Setup step above).
 
 Phase 1 runs: `ruff check backend`, `mypy backend\app`, `pytest backend\tests` (empty-suite placeholders, the business-literal scan, the secret scan), `npm run typecheck`, `npm run lint`, and `npm test` (Vitest) in `frontend/`.
 
 Phase 2 adds: unit tests for the rules config schema (`app/config/`), the value-of-use CSV loader and index (`app/data/vou_csv.py`), the catalogue and occupations loaders (`app/data/catalogue.py`, `app/data/occupations.py`), current-car resolution (`app/data/vehicle_resolution.py`), and startup cross-validation (`app/data/startup_validation.py`) — all run against the real supplied data files, not fixtures. `GET /api/health` now reports `dataLoaded`, row/car/occupation counts, and any startup warnings once the FastAPI lifespan has loaded them.
 
 Phase 3 adds: the full unit-test suite for the pure calculation engine in `app/domain/` — golden tests for all 6 reference employees (net, tax, NI+health, the electric gross-up, the family-track share), the X-series rule-derived scenarios from `PLAN.md` §10, bracket/NI/ceiling boundary tests, the eligibility matrix, exact-match tests for the Hebrew explanation templates against the reference sheet's own "why" column, typed representative-answer validation, and hypothesis property tests (determinism, monotonicity, exact electric gain). It also re-runs the suite with `--cov=app/domain --cov-branch --cov-fail-under=95` and `mypy --strict` (already enforced via the `app.domain.*` override in `backend/pyproject.toml`).
+
+Phase 4 adds: Alembic migrations (`backend/alembic/`) against a dedicated `fleetwise_test` database created on demand; API tests for every endpoint in `docs/API.md`, including every documented 401/404/409/422 path; the PER-05 concurrency tests (a turn-lease claim race, a stale-token release, a duplicate `continuation_for`, and two simultaneous rep answers, each run across genuinely separate DB connections); and an OpenAPI export (`python -m app.export_openapi`) plus `npm run gen:api`, diffed against the committed `docs/openapi.json` / `frontend/src/api/types.generated.ts`. Tests that need Postgres are marked `postgres` and skip themselves with a clear message (instead of failing) if `docker compose up -d db` has not been run — so `-Phase 1..3` stay green on a machine without Docker running, while `-Phase 4+` starts the DB itself and runs them for real.
 
 ## Configuration
 
@@ -73,13 +78,30 @@ Phase 3 adds: the full unit-test suite for the pure calculation engine in `app/d
 
 The original file at the repo root is left untouched as a reference. A pilot replaces `config/rules.json` with real data; it never needs to touch code (DATA-10, enforced by `tests/unit/test_no_business_literals.py` once `app/domain/` exists).
 
+## Database and migrations
+
+Schema migrations live in `backend/alembic/` (one initial migration, `f7d8ae19e830_initial_schema.py` — `conversations`, `messages`, `rep_questions`, `calculations`; see `PLAN.md` §5.4). Run from `backend/` so Alembic's relative `script_location` resolves:
+
+```powershell
+cd backend
+..\.venv\Scripts\python.exe -m alembic upgrade head
+```
+
+The app itself never auto-creates tables; `alembic upgrade head` is a required one-time step against `DATABASE_URL` before `uvicorn` can serve any endpoint under `/api/conversations` or `/api/rep`. Tests use a second, separate database (`TEST_DATABASE_URL`, default `fleetwise_test` on the same server) that they create and migrate automatically.
+
+## API contract
+
+`docs/API.md` documents every REST endpoint (requests, responses, error codes). `docs/openapi.json` is the machine-readable twin, regenerated with `python -m app.export_openapi` (run from `backend/`) and kept in sync with `frontend/src/api/types.generated.ts` via `npm --prefix frontend run gen:api`; `check.ps1 -Phase 4` regenerates both and fails if either is out of date relative to what is committed.
+
+The representative endpoints (`/api/rep/*`) require a shared token: send header `X-Rep-Token: <REP_ACCESS_TOKEN>` (see `.env.example`; the dev default is `dev-rep-token`).
+
 ## Project layout
 
 ```
-backend/   FastAPI app, domain engine, persistence, agent orchestration, tests
-frontend/  React + TypeScript employee and representative screens
+backend/   FastAPI app, domain engine, persistence (SQLAlchemy + Alembic), REST API, tests
+frontend/  React + TypeScript employee and representative screens; generated API types
 config/    Rules configuration (business amounts live here, not in code)
-docs/      API contracts (added in Phase 4)
+docs/      API.md (contract) and openapi.json (generated, kept in sync by the Phase 4+ gate)
 scripts/   check.ps1 — the phase gate command
 ```
 
@@ -90,6 +112,12 @@ scripts/   check.ps1 — the phase gate command
 **`mypy` reports "Library stubs not installed for openpyxl".** `types-openpyxl` could not be installed on this dev machine due to the TLS issue above. `backend/pyproject.toml` has a `[[tool.mypy.overrides]]` entry (`module = "openpyxl.*"`, `ignore_missing_imports = true`) so the gate passes without it; install `types-openpyxl` and remove that override if your network allows it.
 
 **`mypy` finds no errors it should, or reports errors `check.ps1` doesn't.** mypy's config-file discovery is based on the *current working directory*, not the path being checked. `check.ps1` always passes `--config-file backend\pyproject.toml` explicitly for this reason — if you run `mypy` by hand from the repo root without `--config-file`, it silently uses mypy's bare defaults (no strict override for `app/domain`, no openpyxl exemption) instead of this project's config. Run it from `backend\` instead, or always pass `--config-file`.
+
+**`alembic` fails with `Path doesn't exist: '...\alembic'`.** Like mypy above, Alembic resolves `alembic.ini`'s relative `script_location = alembic` against the *process* working directory, not the ini file's own folder — running `python -m alembic ...` from the repo root instead of `backend\` looks for `alembic\` one level too high. Run Alembic commands from `backend\` (as shown above), or pass an absolute `script_location`. The test helper (`tests/integration/db_test_support.py`) already pins this absolutely, so the test suite is unaffected regardless of where `pytest` itself is invoked from.
+
+**Docker Desktop is installed but `docker compose up` fails with a named-pipe/engine error.** The Docker Desktop application has to actually be running (not just installed) for its daemon to be reachable — start it from the Start Menu (or `Start-Process "C:\Program Files\Docker\Docker\Docker Desktop.exe"`) and wait for it to report "Engine running" before retrying.
+
+**A Phase 4+ gate run reports Postgres-dependent tests as `SKIPPED` instead of running them.** This is deliberate (`tests/conftest.py`'s `postgres` marker) so Phases 1-3 stay green without Docker, but `scripts\check.ps1 -Phase 4` itself always starts `docker compose up -d db` first — if you still see skips under `-Phase 4`, Docker Desktop's engine is not actually reachable (see the previous item); `docker compose up -d db` exiting non-zero is what the gate's first Phase 4 step would have caught before even reaching pytest.
 
 ## Status, limitations and what a pilot needs
 
