@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project status
 
-Hackathon project (Strauss "car advisor" challenge, AI open-source hackathon 2026), following `PLAN.md` phase by phase. **Phases 1–3 are complete**: a runnable backend/frontend skeleton with quality tooling (ruff, mypy, ESLint, pytest, Vitest) wired into `scripts\check.ps1`; every supplied data file loads at startup into typed, validated, read-only structures (rules config, value-of-use CSV, vehicle catalogue, occupations); and a pure, deterministic calculation engine (`backend/app/domain/`) that reproduces all 6 reference employees from `חישובים` exactly, plus eligibility rules, Hebrew explanations, and representative-answer handling. No agent, persistence, or UI screens exist yet — these are built in Phases 4–7. See `SUMMARY.md` for current status and limitations.
+Hackathon project (Strauss "car advisor" challenge, AI open-source hackathon 2026), following `PLAN.md` phase by phase. **Phases 1–4 are complete**: a runnable backend/frontend skeleton with quality tooling (ruff, mypy, ESLint, pytest, Vitest) wired into `scripts\check.ps1`; every supplied data file loads at startup into typed, validated, read-only structures (rules config, value-of-use CSV, vehicle catalogue, occupations); a pure, deterministic calculation engine (`backend/app/domain/`) that reproduces all 6 reference employees from `חישובים` exactly, plus eligibility rules and Hebrew explanations; and a PostgreSQL-backed REST API (`backend/app/api/`, `backend/app/persistence/`, Alembic migrations) covering conversations, profile/current-car correction, alternative comparison, catalogue/occupations/vehicle lookup, and the full representative question-and-answer flow with PER-05 concurrency guarantees — documented in `docs/API.md`. No conversational agent (LLM) or UI screens exist yet — these are built in Phases 5–7. See `SUMMARY.md` for current status and limitations.
 
 Available tooling on the dev machine: Python 3.11, Node 22, Docker Desktop. Windows with a Hebrew username in the path, so always quote paths.
 
@@ -35,6 +35,14 @@ docker compose up -d db
 python -m venv backend\.venv
 .\backend\.venv\Scripts\python.exe -m pip install -e ".\backend[dev]"
 npm --prefix frontend install
+```
+
+Apply database migrations (required once before the backend can serve `/api/conversations` or `/api/rep`; run from `backend\` so Alembic's relative `script_location` resolves — see README "Troubleshooting"):
+
+```powershell
+cd backend
+..\.venv\Scripts\python.exe -m alembic upgrade head
+cd ..
 ```
 
 Run the backend and frontend dev servers:

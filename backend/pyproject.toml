@@ -40,6 +40,23 @@ target-version = "py311"
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "SIM"]
 
+[tool.ruff.lint.per-file-ignores]
+# Alembic-generated migrations are not hand-formatted; re-running
+# --autogenerate must stay a no-diff operation, not a lint fixup chore.
+"alembic/versions/*.py" = ["E501"]
+
+[tool.ruff.lint.flake8-bugbear]
+# FastAPI's dependency-injection pattern is `param: T = Depends(...)` by
+# design (and likewise Query/Header/Path/Body) - B008 otherwise flags every
+# single route handler in app/api/routers/.
+extend-immutable-calls = [
+    "fastapi.Depends",
+    "fastapi.Query",
+    "fastapi.Header",
+    "fastapi.Path",
+    "fastapi.Body",
+]
+
 [tool.mypy]
 python_version = "3.11"
 strict = false
@@ -62,3 +79,6 @@ testpaths = ["tests"]
 pythonpath = ["."]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
+markers = [
+    "postgres: needs a real Postgres (tests/integration/db_test_support.py); auto-skipped if unreachable",
+]

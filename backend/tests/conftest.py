@@ -7,7 +7,11 @@ noticeably slower without adding coverage.
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+
 import pytest
+from sqlalchemy import Engine
+from sqlalchemy.orm import Session, sessionmaker
 
 from app.config.loader import load_rules_config
 from app.config.rules_schema import RulesConfig
@@ -15,6 +19,32 @@ from app.data.catalogue import CatalogueCar, load_catalogue
 from app.data.occupations import Occupation, load_occupations
 from app.data.vou_csv import VouCsvIndex, load_vou_csv
 from app.settings import settings
+from tests.integration.db_test_support import (
+    build_test_engine,
+    build_test_session_factory,
+    postgres_available,
+    truncate_all_tables,
+)
+
+
+def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
+    """Tests marked ``postgres`` (PLAN.md §14 Phase 4 gate) need a real
+    database. On a machine without `docker compose up -d db` running, skip
+    just those with one clear reason instead of a wall of connection-refused
+    tracebacks - every other test (including the DB-independent parts of
+    tests/api/test_health.py) keeps running."""
+    if postgres_available():
+        return
+    skip_marker = pytest.mark.skip(
+        reason=(
+            f"Postgres is not reachable at {settings.test_database_url}. "
+            "Run `docker compose up -d db` (see README) to exercise the "
+            "Phase 4 persistence/API suites."
+        )
+    )
+    for item in items:
+        if "postgres" in item.keywords:
+            item.add_marker(skip_marker)
 
 
 @pytest.fixture(scope="session")
@@ -35,3 +65,35 @@ def catalogue() -> list[CatalogueCar]:
 @pytest.fixture(scope="session")
 def occupations() -> list[Occupation]:
     return load_occupations(settings.challenge_xlsx_path)
+
+
+@pytest.fixture(scope="session")
+def pg_engine() -> Iterator[Engine]:
+    """Ensures ``fleetwise_test`` exists and is migrated to head (PER-03),
+    once per test run. Tests marked ``postgres`` are skipped entirely (see
+    ``pytest_collection_modifyitems`` above) when this would fail."""
+    engine = build_test_engine()
+    yield engine
+    engine.dispose()
+
+
+@pytest.fixture(scope="session")
+def pg_session_factory(pg_engine: Engine) -> sessionmaker[Session]:
+    return build_test_session_factory(pg_engine)
+
+
+@pytest.fixture
+def db_session(pg_session_factory: sessionmaker[Session]) -> Iterator[Session]:
+    """A clean-table session for repository-level tests. Truncated *after*
+    the test (not before), so a failed test's rows stay inspectable until
+    the next test starts."""
+    session = pg_session_factory()
+    try:
+        yield session
+    finally:
+        session.close()
+        cleanup = pg_session_factory()
+        try:
+            truncate_all_tables(cleanup)
+        finally:
+            cleanup.close()

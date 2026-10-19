@@ -30,6 +30,27 @@ $steps = @(
         # imports yet) and surfaced in Phase 2 (openpyxl has no type stubs).
         & $venvPython -m mypy --config-file (Join-Path $backendDir "pyproject.toml") (Join-Path $backendDir "app")
     } }
+    @{ Name = "docker compose up -d db (Phase 4 gate)"; Phase = 4; Cmd = {
+        # Without this, the tests below would just skip themselves (see
+        # tests/conftest.py's `postgres` marker handling) instead of actually
+        # proving PER-01..05/API-01..03 - the Phase 4 gate must exercise them,
+        # not silently pass by skipping. Phases 1-3 never reach this step.
+        $composeFile = Join-Path $repoRoot "docker-compose.yml"
+        docker compose -f $composeFile up -d db
+        if ($LASTEXITCODE -ne 0) { throw "docker compose up -d db failed" }
+        $healthy = $false
+        for ($i = 0; $i -lt 30; $i++) {
+            $json = docker compose -f $composeFile ps db --format json 2>$null
+            if ($json) {
+                try { $status = ($json | ConvertFrom-Json).Health } catch { $status = $null }
+                if ($status -eq "healthy") { $healthy = $true; break }
+            }
+            Start-Sleep -Seconds 1
+        }
+        if (-not $healthy) {
+            throw "Postgres did not report healthy within 30s (docker compose ps db)"
+        }
+    } }
     @{ Name = "pytest (backend)"; Phase = 1; Cmd = { & $venvPython -m pytest (Join-Path $backendDir "tests") } }
     @{ Name = "pytest --cov=app/domain (Phase 3 gate)"; Phase = 3; Cmd = {
         # Run from $backendDir so --cov's path matches the pythonpath pytest uses to
@@ -44,6 +65,28 @@ $steps = @(
     @{ Name = "frontend typecheck"; Phase = 1; Cmd = { npm --prefix $frontendDir run typecheck } }
     @{ Name = "frontend lint"; Phase = 1; Cmd = { npm --prefix $frontendDir run lint } }
     @{ Name = "frontend test (Vitest)"; Phase = 1; Cmd = { npm --prefix $frontendDir test } }
+    @{ Name = "OpenAPI export + gen:api no-diff (Phase 4 gate)"; Phase = 4; Cmd = {
+        # API-01: docs/openapi.json and frontend/src/api/types.generated.ts are
+        # committed files, regenerated here and compared against the committed
+        # version - any backend contract change that wasn't followed by a
+        # regen (and a commit of the result) fails this step.
+        Push-Location $backendDir
+        try {
+            & $venvPython -m app.export_openapi
+        } finally {
+            Pop-Location
+        }
+        if ($LASTEXITCODE -ne 0) { throw "python -m app.export_openapi failed" }
+
+        npm --prefix $frontendDir run gen:api
+        if ($LASTEXITCODE -ne 0) { throw "npm run gen:api failed" }
+
+        git -C $repoRoot diff --exit-code -- docs/openapi.json frontend/src/api/types.generated.ts
+        if ($LASTEXITCODE -ne 0) {
+            throw ("docs/openapi.json or frontend/src/api/types.generated.ts is out of date " +
+                "relative to the backend API - commit the regenerated files")
+        }
+    } }
 )
 
 foreach ($step in $steps) {

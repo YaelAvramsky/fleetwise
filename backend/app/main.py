@@ -1,49 +1,54 @@
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from dataclasses import dataclass
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy import text
 
+from app.api.errors import register_error_handlers
+from app.api.routers import catalogue as catalogue_router
+from app.api.routers import conversations as conversations_router
+from app.api.routers import occupations as occupations_router
+from app.api.routers import rep as rep_router
+from app.api.routers import vehicles as vehicles_router
+from app.app_data import AppData
 from app.config.loader import load_rules_config
-from app.config.rules_schema import RulesConfig
-from app.data.catalogue import CatalogueCar, load_catalogue
-from app.data.occupations import Occupation, load_occupations
-from app.data.startup_validation import DataWarning, run_startup_validation
-from app.data.vou_csv import VouCsvIndex, load_vou_csv
+from app.data.catalogue import load_catalogue
+from app.data.occupations import load_occupations
+from app.data.startup_validation import run_startup_validation
+from app.data.vou_csv import load_vou_csv
+from app.persistence.db import make_engine, make_session_factory
 from app.settings import settings
 
 
-@dataclass
-class AppData:
-    """Everything loaded once at startup (Phase 2) and read-only from then on."""
+def create_app(*, database_url: str | None = None) -> FastAPI:
+    """``database_url`` is overridable so tests can bind the same app wiring
+    to a separate test database (tests/api/conftest.py) without touching
+    dev settings."""
+    resolved_database_url = database_url or settings.database_url
+    engine = make_engine(resolved_database_url)
+    session_factory = make_session_factory(engine)
 
-    rules: RulesConfig
-    vou_index: VouCsvIndex
-    catalogue: list[CatalogueCar]
-    occupations: list[Occupation]
-    warnings: list[DataWarning]
+    @asynccontextmanager
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        rules = load_rules_config(settings.rules_config_path)
+        vou_index = load_vou_csv(settings.vou_csv_path)
+        catalogue = load_catalogue(settings.challenge_xlsx_path)
+        occupations = load_occupations(settings.challenge_xlsx_path)
+        warnings = run_startup_validation(catalogue, vou_index, rules)
 
+        app.state.data = AppData(
+            rules=rules,
+            vou_index=vou_index,
+            catalogue=catalogue,
+            occupations=occupations,
+            warnings=warnings,
+        )
+        app.state.engine = engine
+        app.state.session_factory = session_factory
+        yield
+        engine.dispose()
 
-@asynccontextmanager
-async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-    rules = load_rules_config(settings.rules_config_path)
-    vou_index = load_vou_csv(settings.vou_csv_path)
-    catalogue = load_catalogue(settings.challenge_xlsx_path)
-    occupations = load_occupations(settings.challenge_xlsx_path)
-    warnings = run_startup_validation(catalogue, vou_index, rules)
-
-    app.state.data = AppData(
-        rules=rules,
-        vou_index=vou_index,
-        catalogue=catalogue,
-        occupations=occupations,
-        warnings=warnings,
-    )
-    yield
-
-
-def create_app() -> FastAPI:
     app = FastAPI(title="FleetWise API", version="0.1.0", lifespan=lifespan)
 
     app.add_middleware(
@@ -54,16 +59,35 @@ def create_app() -> FastAPI:
         allow_headers=["*"],
     )
 
+    register_error_handlers(app)
+
+    app.include_router(conversations_router.router)
+    app.include_router(catalogue_router.router)
+    app.include_router(occupations_router.router)
+    app.include_router(vehicles_router.router)
+    app.include_router(rep_router.router)
+
     @app.get("/api/health")
     def health() -> dict[str, object]:
         data: AppData | None = getattr(app.state, "data", None)
+
+        db_reachable = False
+        factory = getattr(app.state, "session_factory", None)
+        if factory is not None:
+            try:
+                with factory() as session:
+                    session.execute(text("SELECT 1"))
+                db_reachable = True
+            except Exception:
+                db_reachable = False
+
         if data is None:
-            # Lifespan has not run (e.g. a TestClient used without "with"). Phase 4
-            # adds DB reachability to this payload.
-            return {"status": "ok", "dataLoaded": False}
+            # Lifespan has not run (e.g. a TestClient used without "with").
+            return {"status": "ok", "dataLoaded": False, "dbReachable": db_reachable}
         return {
             "status": "ok",
             "dataLoaded": True,
+            "dbReachable": db_reachable,
             "rulesVersion": data.rules.version,
             "vehicleCount": len(data.vou_index),
             "catalogueCount": len(data.catalogue),
