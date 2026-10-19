@@ -2,10 +2,12 @@
 
 A Hebrew (RTL) chatbot that tells an employee what happens to their net salary if they switch car, go electric, take the large-family track, or give up the car. See [SPEC.md](SPEC.md) for the full requirements and [PLAN.md](PLAN.md) for the phased implementation plan this repository follows.
 
-**Status:** Phase 2 (Configuration and data access) — the rules config and every
-supplied data file (value-of-use CSV, catalogue, occupations) load into typed,
-validated, read-only lookups at startup. The calculation engine itself is
-Phase 3.
+**Status:** Phase 3 (Calculation and eligibility engine) — the rules config and
+every supplied data file (value-of-use CSV, catalogue, occupations) load into
+typed, validated, read-only lookups at startup (Phase 2), and a pure,
+deterministic engine (`backend/app/domain/`) now computes net pay, eligibility,
+and Hebrew explanations for every one of the 6 reference employees exactly.
+The conversational agent, persistence/API layer, and UI screens are Phases 4-7.
 
 ## Stack
 
@@ -50,7 +52,7 @@ npm --prefix frontend run dev
 ## Verifying (the gate command)
 
 ```powershell
-powershell -NoProfile -File scripts\check.ps1 -Phase 2
+powershell -NoProfile -File scripts\check.ps1 -Phase 3
 ```
 
 `check.ps1 -Phase N` runs every check introduced at phase ≤ N, in order, and stops at the first failure. It is the single command that must exit 0 before a phase is considered complete (see `PLAN.md` §14).
@@ -58,6 +60,8 @@ powershell -NoProfile -File scripts\check.ps1 -Phase 2
 Phase 1 runs: `ruff check backend`, `mypy backend\app`, `pytest backend\tests` (empty-suite placeholders, the business-literal scan, the secret scan), `npm run typecheck`, `npm run lint`, and `npm test` (Vitest) in `frontend/`.
 
 Phase 2 adds: unit tests for the rules config schema (`app/config/`), the value-of-use CSV loader and index (`app/data/vou_csv.py`), the catalogue and occupations loaders (`app/data/catalogue.py`, `app/data/occupations.py`), current-car resolution (`app/data/vehicle_resolution.py`), and startup cross-validation (`app/data/startup_validation.py`) — all run against the real supplied data files, not fixtures. `GET /api/health` now reports `dataLoaded`, row/car/occupation counts, and any startup warnings once the FastAPI lifespan has loaded them.
+
+Phase 3 adds: the full unit-test suite for the pure calculation engine in `app/domain/` — golden tests for all 6 reference employees (net, tax, NI+health, the electric gross-up, the family-track share), the X-series rule-derived scenarios from `PLAN.md` §10, bracket/NI/ceiling boundary tests, the eligibility matrix, exact-match tests for the Hebrew explanation templates against the reference sheet's own "why" column, typed representative-answer validation, and hypothesis property tests (determinism, monotonicity, exact electric gain). It also re-runs the suite with `--cov=app/domain --cov-branch --cov-fail-under=95` and `mypy --strict` (already enforced via the `app.domain.*` override in `backend/pyproject.toml`).
 
 ## Configuration
 
