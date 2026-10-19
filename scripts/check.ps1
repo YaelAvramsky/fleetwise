@@ -21,7 +21,15 @@ if (-not (Test-Path $venvPython)) {
 # earlier phases are always caught.
 $steps = @(
     @{ Name = "ruff (backend)"; Phase = 1; Cmd = { & $venvPython -m ruff check backend } }
-    @{ Name = "mypy (backend/app)"; Phase = 1; Cmd = { & $venvPython -m mypy (Join-Path $backendDir "app") } }
+    @{ Name = "mypy (backend/app)"; Phase = 1; Cmd = {
+        # mypy's config discovery is based on the *current working directory*, not on
+        # the path being checked, so --config-file is passed explicitly here. Without
+        # it, running from the repo root silently finds no config at all (no strict
+        # override for app/domain, no openpyxl exemption) instead of falling back to
+        # some default - this was invisible in Phase 1 (no untyped third-party
+        # imports yet) and surfaced in Phase 2 (openpyxl has no type stubs).
+        & $venvPython -m mypy --config-file (Join-Path $backendDir "pyproject.toml") (Join-Path $backendDir "app")
+    } }
     @{ Name = "pytest (backend)"; Phase = 1; Cmd = { & $venvPython -m pytest (Join-Path $backendDir "tests") } }
     @{ Name = "frontend typecheck"; Phase = 1; Cmd = { npm --prefix $frontendDir run typecheck } }
     @{ Name = "frontend lint"; Phase = 1; Cmd = { npm --prefix $frontendDir run lint } }

@@ -1,4 +1,18 @@
+from pathlib import Path
+
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+# backend/app/settings.py -> parents[2] is the repo root. Data-file defaults are
+# computed from this, not from the process's working directory, so they resolve
+# correctly whether the app is launched from the repo root (uvicorn, check.ps1)
+# or pytest is invoked with a different cwd.
+_REPO_ROOT = Path(__file__).resolve().parents[2]
+_VOU_CSV_FILENAME = (
+    "מאגר שווי שימוש ברכב 2026 - הקובץ המורחב של רשות המסים (CSV, 77,988 רשומות).csv"
+)
+_CHALLENGE_XLSX_FILENAME = (
+    "נתוני האתגר - כללים, קטלוג רכבים, עיסוקים, 6 עובדים לדוגמה וחישובים (Excel).xlsx"
+)
 
 
 class Settings(BaseSettings):
@@ -18,13 +32,9 @@ class Settings(BaseSettings):
     anthropic_model: str = "claude-sonnet-5"
 
     # Data file paths (defaults point at the supplied filenames at the repo root)
-    rules_config_path: str = "../config/rules.json"
-    vou_csv_path: str = (
-        "../מאגר שווי שימוש ברכב 2026 - הקובץ המורחב של רשות המסים (CSV, 77,988 רשומות).csv"
-    )
-    challenge_xlsx_path: str = (
-        "../נתוני האתגר - כללים, קטלוג רכבים, עיסוקים, 6 עובדים לדוגמה וחישובים (Excel).xlsx"
-    )
+    rules_config_path: str = str(_REPO_ROOT / "config" / "rules.json")
+    vou_csv_path: str = str(_REPO_ROOT / _VOU_CSV_FILENAME)
+    challenge_xlsx_path: str = str(_REPO_ROOT / _CHALLENGE_XLSX_FILENAME)
 
     # CORS
     cors_origins: list[str] = ["http://localhost:5173"]
