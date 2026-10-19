@@ -31,6 +31,16 @@ $steps = @(
         & $venvPython -m mypy --config-file (Join-Path $backendDir "pyproject.toml") (Join-Path $backendDir "app")
     } }
     @{ Name = "pytest (backend)"; Phase = 1; Cmd = { & $venvPython -m pytest (Join-Path $backendDir "tests") } }
+    @{ Name = "pytest --cov=app/domain (Phase 3 gate)"; Phase = 3; Cmd = {
+        # Run from $backendDir so --cov's path matches the pythonpath pytest uses to
+        # import app.domain (CALC-01..13 branch coverage, PLAN.md §14 Phase 3 gate).
+        Push-Location $backendDir
+        try {
+            & $venvPython -m pytest tests --cov=app/domain --cov-branch --cov-fail-under=95
+        } finally {
+            Pop-Location
+        }
+    } }
     @{ Name = "frontend typecheck"; Phase = 1; Cmd = { npm --prefix $frontendDir run typecheck } }
     @{ Name = "frontend lint"; Phase = 1; Cmd = { npm --prefix $frontendDir run lint } }
     @{ Name = "frontend test (Vitest)"; Phase = 1; Cmd = { npm --prefix $frontendDir test } }

@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project status
 
-Hackathon project (Strauss "car advisor" challenge, AI open-source hackathon 2026), following `PLAN.md` phase by phase. **Phase 1 (Foundations) is complete**: a runnable backend/frontend skeleton with quality tooling (ruff, mypy, ESLint, pytest, Vitest) wired into `scripts\check.ps1`. No business logic exists yet — the calculation engine, data loaders, agent and UI screens are built in Phases 2–7. See `SUMMARY.md` for current status and limitations.
+Hackathon project (Strauss "car advisor" challenge, AI open-source hackathon 2026), following `PLAN.md` phase by phase. **Phases 1–3 are complete**: a runnable backend/frontend skeleton with quality tooling (ruff, mypy, ESLint, pytest, Vitest) wired into `scripts\check.ps1`; every supplied data file loads at startup into typed, validated, read-only structures (rules config, value-of-use CSV, vehicle catalogue, occupations); and a pure, deterministic calculation engine (`backend/app/domain/`) that reproduces all 6 reference employees from `חישובים` exactly, plus eligibility rules, Hebrew explanations, and representative-answer handling. No agent, persistence, or UI screens exist yet — these are built in Phases 4–7. See `SUMMARY.md` for current status and limitations.
 
 Available tooling on the dev machine: Python 3.11, Node 22, Docker Desktop. Windows with a Hebrew username in the path, so always quote paths.
 
