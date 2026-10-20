@@ -8,7 +8,7 @@ import type {
   VehicleSearchResponse,
 } from '../api/types'
 import { formatShekel } from '../format'
-import { he } from '../strings.he'
+import { he, PARTICIPATION_SOURCE_LABELS } from '../strings.he'
 
 type Mode = 'catalogue' | 'search' | 'waiver' | 'noCar'
 
@@ -66,6 +66,8 @@ function Summary({
           {current.participation != null && (
             <span className="cell-note">
               {he.current.participation}: <bdi>{formatShekel(Number(current.participation))}</bdi>
+              {current.participationSource === 'rep_answer' &&
+                ` · ${PARTICIPATION_SOURCE_LABELS.rep_answer}`}
             </span>
           )}
         </p>
@@ -76,12 +78,17 @@ function Summary({
       return (
         <p>
           {todayLabel ?? `${current.manufacturerCode}/${current.modelCode} (${current.regYear})`}
+          {current.identificationSource === 'rep_answer' && (
+            <span className="cell-note">{he.current.identifiedByRep}</span>
+          )}
           {equivalents > 0 && (
             <span className="cell-note">{he.current.equivalentStored(equivalents + 1)}</span>
           )}
           {current.participation != null && (
             <span className="cell-note">
               {he.current.participation}: <bdi>{formatShekel(Number(current.participation))}</bdi>
+              {current.participationSource === 'rep_answer' &&
+                ` · ${PARTICIPATION_SOURCE_LABELS.rep_answer}`}
             </span>
           )}
         </p>

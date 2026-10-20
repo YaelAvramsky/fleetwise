@@ -6,13 +6,40 @@ import type {
   ConversationResponse,
   MessageResponse,
   Occupation,
+  VehicleKey,
+  VehicleRow,
 } from './api/types'
+
+// Two screens, no router library: /rep is the representative screen, every
+// other path is the employee screen.
+export function isRepPath(pathname: string): boolean {
+  return pathname.replace(/\/+$/, '') === '/rep'
+}
+
+export function vehicleKeyOf(row: VehicleRow): VehicleKey {
+  return {
+    regYear: row.regYear,
+    vehicleTypeCode: row.vehicleTypeCode,
+    manufacturerCode: row.manufacturerCode,
+    modelCode: row.modelCode,
+  }
+}
+
+export function vehicleKeyText(key: VehicleKey): string {
+  return `${key.regYear} / ${key.vehicleTypeCode} / ${key.manufacturerCode} / ${key.modelCode}`
+}
 
 export const POLL_INTERVAL_MS = 3000
 
-// UIE-06/PER-05: poll (read-only GET) while the rep owes an answer or a turn/continuation is running.
+// UIE-06/PER-05: poll (read-only GET) while any rep question is open (a non-blocking
+// free_text note included) or a turn/continuation is running.
 export function shouldPoll(conversation: ConversationResponse | null): boolean {
-  return conversation !== null && (conversation.status === 'waiting_for_rep' || conversation.busy)
+  return (
+    conversation !== null &&
+    (conversation.status === 'waiting_for_rep' ||
+      conversation.busy ||
+      conversation.openQuestions.length > 0)
+  )
 }
 
 // A poll that was sent before a newer write landed must not roll the screen back.
@@ -25,23 +52,30 @@ export function isStale(next: ConversationResponse, prev: ConversationResponse |
 
 export interface VisibleMessage {
   id: string
-  role: 'user' | 'assistant'
+  role: 'user' | 'assistant' | 'rep'
   text: string
   afterRepAnswer: boolean
 }
 
+const REP_ANSWER_EVENT = 'rep_answer'
+
 // Tool calls/results and system events are audit rows (docs/API.md "Messages");
-// only the employee's and the advisor's own words are shown.
+// only the employee's and the advisor's own words are shown, plus the rep's
+// answer itself (an `event` row of type rep_answer, shown as the rep's words).
 export function visibleMessages(messages: MessageResponse[]): VisibleMessage[] {
   const out: VisibleMessage[] = []
   for (const message of messages) {
-    if (message.role !== 'user' && message.role !== 'assistant') continue
-    if ('tool' in message.content) continue
-    const text = message.content.text
+    const content = message.content as Record<string, unknown>
+    let role: VisibleMessage['role']
+    if (message.role === 'event' && content.type === REP_ANSWER_EVENT) role = 'rep'
+    else if (message.role === 'user' || message.role === 'assistant') role = message.role
+    else continue
+    if ('tool' in content) continue
+    const text = content.text
     if (typeof text !== 'string' || text === '') continue
     out.push({
       id: message.id,
-      role: message.role,
+      role,
       text,
       afterRepAnswer: message.continuationFor != null,
     })

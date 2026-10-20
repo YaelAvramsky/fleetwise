@@ -1,9 +1,15 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
 import type { MessageResponse } from '../api/types'
 import { he } from '../strings.he'
-import { visibleMessages } from '../viewModel'
+import { visibleMessages, type VisibleMessage } from '../viewModel'
 
 const MAX_MESSAGE_LENGTH = 4000
+
+const AUTHOR_LABELS: Record<VisibleMessage['role'], string> = {
+  user: he.chat.youLabel,
+  assistant: he.chat.botLabel,
+  rep: he.chat.repLabel,
+}
 
 interface ChatPanelProps {
   messages: MessageResponse[]
@@ -55,7 +61,7 @@ export function ChatPanel({ messages, busy, sending, pendingText, notice, onSend
         {shown.map((message) => (
           <li key={message.id} className={`chat-message chat-${message.role}`}>
             <span className="chat-author">
-              {message.role === 'user' ? he.chat.youLabel : he.chat.botLabel}
+              {AUTHOR_LABELS[message.role]}
               {message.afterRepAnswer && (
                 <span className="badge badge-info">{he.chat.afterRepAnswer}</span>
               )}

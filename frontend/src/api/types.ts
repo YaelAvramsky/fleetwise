@@ -25,3 +25,12 @@ export type VehicleRow = Schemas['VehicleRowResponse']
 export type VehicleSearchResponse = Schemas['VehicleSearchResponse']
 export type VehicleKey = Schemas['VehicleKey']
 export type AlternativeStatus = AlternativeResponse['status']
+export type Group = Schemas['GroupResponse']
+export type RepQuestionDetail = Schemas['RepQuestionDetailResponse']
+// The backend validates `answer` per kind (UIR-02); OpenAPI can only describe it as a
+// free-form object, which openapi-typescript renders as Record<string, never>.
+export type RepAnswerRequest = Omit<Schemas['RepAnswerRequest'], 'answer'> & {
+  answer: Record<string, string | null>
+}
+export type RepQuestionKind = Schemas['RepAnswerRequest']['kind']
+export type RepQuestionStatus = 'open' | 'answered'

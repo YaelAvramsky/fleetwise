@@ -24,3 +24,10 @@ export function diffDirection(value: number): DiffDirection {
   if (value < 0) return 'down'
   return 'same'
 }
+
+const dateTime = new Intl.DateTimeFormat('he-IL', { dateStyle: 'short', timeStyle: 'short' })
+
+export function formatDateTime(iso: string): string {
+  const date = new Date(iso)
+  return Number.isNaN(date.getTime()) ? iso : dateTime.format(date)
+}

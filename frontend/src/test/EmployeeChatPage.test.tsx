@@ -80,6 +80,20 @@ describe('EmployeeChatPage', () => {
     expect(get.mock.calls.length).toBe(callsWhenActive)
   })
 
+  it("shows the rep's answer in the chat and the recomputed, labelled comparison (UIR-03)", async () => {
+    const answered = fixture('repAnswered')
+    withUrl(`?c=${answered.id}`)
+    vi.spyOn(api, 'getConversation').mockResolvedValue(answered)
+    render(<EmployeeChatPage />)
+
+    expect(await screen.findByText('סכום ההשתתפות: 350 ₪ · הערה: בתוקף מ-1/1')).toBeInTheDocument()
+    expect(screen.getByText('הנציג/ה')).toBeInTheDocument()
+    expect(screen.getByText('עדכון אחרי תשובת הנציג')).toBeInTheDocument()
+    expect(screen.getAllByText('11,643 ₪').length).toBeGreaterThan(0)
+    expect(screen.getByText('לפי תשובת הנציג')).toBeInTheDocument()
+    expect(screen.queryByText(/שאלתי את הנציג/)).not.toBeInTheDocument()
+  })
+
   it('does not poll an active, idle conversation', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     const active = fixture('E-001')

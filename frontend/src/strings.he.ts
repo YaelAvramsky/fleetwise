@@ -1,6 +1,6 @@
-// Every user-facing Hebrew string of the employee screen. Texts that carry
-// amounts, reasons or explanations come from the backend engine instead.
-import type { AlternativeStatus, ScenarioFacts } from './api/types'
+// Every user-facing Hebrew string of the employee and representative screens.
+// Texts that carry amounts, reasons or explanations come from the backend engine instead.
+import type { AlternativeStatus, RepQuestionKind, ScenarioFacts } from './api/types'
 
 export const he = {
   appTitle: 'יועץ הרכב',
@@ -25,6 +25,7 @@ export const he = {
     busyConflict: 'רגע, אני עוד עונה - ההודעה לא נשלחה. נסו שוב בעוד כמה שניות.',
     youLabel: 'את/ה',
     botLabel: 'היועץ',
+    repLabel: 'הנציג/ה',
     afterRepAnswer: 'עדכון אחרי תשובת הנציג',
   },
 
@@ -59,6 +60,7 @@ export const he = {
       `לפי טבלת העיסוקים, ${occupation} שייך/ת לקבוצה ${tableGroup}. אפשר לתקן כאן, או לכתוב בצ׳אט שהנתון נכון ואשלח שאלה לנציג.`,
     notInTable: 'העיסוק שהוזן אינו בטבלת העיסוקים - יש לבחור עיסוק מהרשימה.',
     fixGroup: (group: string) => `תיקון לקבוצה ${group}`,
+    confirmedByRep: 'הקבוצה והעיסוק אושרו על ידי הנציג',
   },
 
   current: {
@@ -101,6 +103,7 @@ export const he = {
     noCarSummary: 'אין רכב חברה',
     listPrice: 'מחירון',
     valueOfUse: 'שווי שימוש',
+    identifiedByRep: 'הרכב זוהה על ידי הנציג',
   },
 
   alternatives: {
@@ -183,6 +186,92 @@ export const he = {
     invalid: 'יש להזין מספר עובד',
   },
 } as const
+
+export const rep = {
+  title: 'מסך נציג התחבורה',
+  subtitle: 'שאלות פתוחות מעובדים. כשעונים - השיחה של העובד/ת ממשיכה מאותה נקודה.',
+  token: {
+    title: 'כניסת נציג',
+    label: 'קוד גישה לנציג',
+    submit: 'כניסה',
+    required: 'יש להזין קוד גישה',
+    invalid: 'קוד הגישה חסר או שגוי. יש להזין אותו מחדש.',
+  },
+  signOut: 'יציאה',
+  refresh: 'רענון',
+  tabs: { open: 'פתוחות', answered: 'נענו' },
+  listTitle: 'שאלות',
+  emptyOpen: 'אין כרגע שאלות פתוחות.',
+  emptyAnswered: 'עדיין אין שאלות שנענו.',
+  loadFailed: 'לא הצלחתי לטעון את השאלות. מנסה שוב אוטומטית.',
+  createdAt: (when: string) => `נפתחה ${when}`,
+  answeredAt: (when: string) => `נענתה ${when}`,
+  selectPrompt: 'בחר/י שאלה מהרשימה כדי לראות את פרטיה ולענות.',
+  detailNotFound: 'השאלה לא נמצאה.',
+  contextTitle: 'מה שהשאלה צריכה',
+  contextHint: 'מוצגים רק הפרטים הדרושים לשאלה - ללא נתוני שכר.',
+  contextFields: {
+    scenario: 'חלופה / מצב',
+    choice: 'רכב בחלופה',
+    carLabel: 'רכב',
+    group: 'קבוצת זכאות',
+    statedGroup: 'הקבוצה שהעובד/ת מסר/ה',
+    statedOccupation: 'העיסוק שהעובד/ת מסר/ה',
+    tableGroup: 'הקבוצה לפי טבלת העיסוקים',
+    statedName: 'יצרן / דגם שנמסר',
+    statedRegYear: 'שנת רישום שנמסרה',
+    candidateCount: 'רכבים תואמים במאגר',
+  } as Record<string, string>,
+  scenarioToday: 'המצב היום',
+  scenarioAlt: (choice: string) => `חלופה: ${choice}`,
+  employeeNumber: 'מספר עובד',
+  notProvided: 'לא נמסר',
+  answer: {
+    title: 'תשובה',
+    amount: 'סכום ההשתתפות החודשי (₪)',
+    amountInvalid: 'יש להזין סכום אי-שלילי עד 99,999 ₪',
+    vehicleTitle: 'בחירת הרכב המדויק במאגר רשות המסים',
+    candidatesTitle: 'רכבים שתאמו את מה שהעובד/ת מסר/ה',
+    candidatesMore: (shown: number, total: number) => `מוצגים ${shown} מתוך ${total}. אפשר לחפש למטה.`,
+    noCandidates: 'לא נמצאו רכבים תואמים לפי מה שנמסר. אפשר לחפש במאגר.',
+    searchText: 'דגם או יצרן',
+    searchYear: 'שנת רישום',
+    search: 'חיפוש במאגר',
+    searching: 'מחפש…',
+    searchEmpty: 'לא נמצאו רכבים בחיפוש הזה.',
+    searchFailed: 'החיפוש נכשל. נסו שוב.',
+    vehicleRequired: 'יש לבחור רכב מהרשימה',
+    vehicleKey: (key: string) => `מפתח: ${key}`,
+    group: 'קבוצת זכאות',
+    groupRequired: 'יש לבחור קבוצה',
+    occupation: 'עיסוק',
+    occupationUnchanged: 'ללא שינוי בעיסוק',
+    chooseGroup: 'בחירת קבוצה…',
+    freeText: 'התשובה לעובד/ת',
+    freeTextRequired: 'יש לכתוב תשובה',
+    note: 'הערה לעובד/ת (לא חובה, לדוגמה: בתוקף מ-1/1)',
+    submit: 'שליחת תשובה',
+    submitting: 'שולח…',
+    alreadyAnswered: 'השאלה כבר נענתה',
+    failed: 'שליחת התשובה נכשלה. נסו שוב.',
+  },
+  answered: {
+    title: 'התשובה שנשלחה',
+    amount: 'סכום ההשתתפות',
+    vehicle: 'הרכב שזוהה',
+    group: 'קבוצת זכאות',
+    occupation: 'עיסוק',
+    note: 'הערה',
+    sentToEmployee: 'התשובה הוצגה לעובד/ת, וההשוואה שלו/ה חושבה מחדש.',
+  },
+} as const
+
+export const REP_KIND_LABELS: Record<RepQuestionKind, string> = {
+  participation_amount: 'סכום השתתפות',
+  vehicle_identification: 'זיהוי רכב',
+  profile_consistency: 'אישור קבוצה ועיסוק',
+  free_text: 'שאלה כללית',
+}
 
 export const MISSING_FIELD_LABELS: Record<string, string> = {
   group: he.profile.fields.group,

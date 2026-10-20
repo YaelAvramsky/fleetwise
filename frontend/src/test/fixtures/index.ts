@@ -16,6 +16,7 @@ export type FixtureKey =
   | 'multi'
   | 'pending'
   | 'empty'
+  | 'repAnswered'
 
 const all = raw as unknown as Record<FixtureKey, ConversationResponse>
 
