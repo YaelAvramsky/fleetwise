@@ -1,0 +1,688 @@
+"""Agent tool definitions and handlers (AGENT-03). Every handler is a thin
+wrapper around ``app/domain``, ``app/data`` and the existing ``app/api/
+compute.py`` bridge - this module owns no business logic and computes no
+number itself (AGENT-04). Results are already a compact "LLM view" (SEC-08(3)):
+full breakdowns, audit rows and ``rep_contact`` are never built here.
+
+``ask_representative`` is the one tool with a real precondition: PLAN.md §5.5
+step 2 requires it to "accept only a kind and target that the deterministic
+layer reported as blocked." ``ToolContext.blocked_evidence`` is the record of
+what this turn's earlier tool calls actually found blocked; a call that does
+not match it is rejected with ``NOT_BLOCKED`` so the model must correct itself
+rather than escalate on a whim.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from decimal import Decimal, InvalidOperation
+from typing import Any
+
+from app.agent.guard import check_numeric_grounding
+from app.agent.llm_port import ToolSpec
+from app.api.compute import compute
+from app.api.errors import ApiError
+from app.api.state_schemas import (
+    AlternativeChoice,
+    ConversationState,
+    CurrentCatalogueCar,
+    CurrentNoCar,
+    CurrentResolvedVehicle,
+    CurrentWaiver,
+    ProfileState,
+)
+from app.app_data import AppData
+from app.data.catalogue import filter_catalogue_by_group
+from app.data.vehicle_resolution import (
+    AmbiguousVehicle,
+    EquivalentCandidates,
+    ResolvedVehicle,
+    VehicleNotFoundResult,
+    narrow_candidates,
+    resolve_candidates,
+    resolve_from_catalogue,
+    search_vehicles,
+)
+from app.data.vou_csv import VouRow
+from app.domain import eligibility as elig
+from app.domain.eligibility import Eligible, ProfileConsistency
+
+_PROFILE_NUMERIC_FIELDS = (
+    "base_salary",
+    "commissions",
+    "bonus",
+    "pension_rate_percent",
+    "study_fund_rate_percent",
+    "credit_points",
+    "children_up_to_max_age",
+)
+
+
+@dataclass(slots=True)
+class PendingRepQuestion:
+    kind: str
+    target: dict[str, Any] | None
+    context: dict[str, Any]
+    question_text: str
+
+
+@dataclass(slots=True)
+class ToolContext:
+    """Mutable per-turn working state. ``state`` is reassigned (never mutated
+    in place - the pydantic models are frozen-by-convention) as tools apply
+    changes; the orchestrator persists the final value once the turn ends."""
+
+    app_data: AppData
+    state: ConversationState
+    employee_text: str
+    rep_contact: dict[str, Any] | None
+    blocked_evidence: dict[str, bool] = field(default_factory=dict)
+    pending_rep_questions: list[PendingRepQuestion] = field(default_factory=list)
+    last_vehicle_row: VouRow | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class ToolResult:
+    llm_view: dict[str, Any]
+
+
+def _reject(view: dict[str, Any]) -> ToolResult:
+    return ToolResult(llm_view=view)
+
+
+def _as_decimal(value: Any) -> Decimal | None:
+    if value is None:
+        return None
+    try:
+        return Decimal(str(value))
+    except InvalidOperation:
+        return None
+
+
+# ---------------------------------------------------------------------------
+# update_profile
+# ---------------------------------------------------------------------------
+
+
+def _handle_update_profile(args: dict[str, Any], ctx: ToolContext) -> ToolResult:
+    updated: list[str] = []
+    rejected: list[str] = []
+    patch: dict[str, Any] = {}
+
+    for field_name in ("group", "occupation"):
+        if field_name in args and args[field_name] is not None:
+            patch[field_name] = str(args[field_name])
+            updated.append(field_name)
+
+    for field_name in _PROFILE_NUMERIC_FIELDS:
+        if field_name not in args or args[field_name] is None:
+            continue
+        value = _as_decimal(args[field_name])
+        if value is None:
+            rejected.append(field_name)
+            continue
+        if not check_numeric_grounding(value, ctx.employee_text):
+            rejected.append(field_name)
+            continue
+        patch[field_name] = value if field_name != "children_up_to_max_age" else int(value)
+        updated.append(field_name)
+
+    if patch:
+        merged = ctx.state.profile.model_dump()
+        merged.update(patch)
+        new_profile = ProfileState.model_validate(merged)
+        ctx.state = ConversationState(
+            profile=new_profile, current=ctx.state.current, alternatives=ctx.state.alternatives
+        )
+
+    return ToolResult(llm_view={"updated": updated, "rejected": rejected})
+
+
+# ---------------------------------------------------------------------------
+# set_current_situation
+# ---------------------------------------------------------------------------
+
+
+def _handle_set_current_situation(args: dict[str, Any], ctx: ToolContext) -> ToolResult:
+    kind = args.get("kind")
+    existing_participation = (
+        ctx.state.current.participation
+        if isinstance(ctx.state.current, CurrentCatalogueCar | CurrentResolvedVehicle)
+        else None
+    )
+
+    participation = existing_participation
+    if "participation" in args and args["participation"] is not None:
+        value = _as_decimal(args["participation"])
+        if value is None or not check_numeric_grounding(value, ctx.employee_text):
+            return _reject(
+                {
+                    "error": "UNGROUNDED_AMOUNT",
+                    "message": "סכום ההשתתפות לא הופיע בדברי העובד/ת - יש לשאול שוב",
+                }
+            )
+        participation = value
+
+    new_current: CurrentCatalogueCar | CurrentResolvedVehicle | CurrentWaiver | CurrentNoCar
+    if kind == "catalogue_car":
+        car_id = args.get("carId")
+        confirmed_reg_year = args.get("confirmedRegYear")
+        if not car_id or not confirmed_reg_year:
+            return _reject({"error": "MISSING_FIELDS", "message": "carId ו-confirmedRegYear חובה"})
+        new_current = CurrentCatalogueCar(
+            car_id=str(car_id),
+            confirmed_reg_year=str(confirmed_reg_year),
+            participation=participation,
+        )
+    elif kind == "resolved_vehicle":
+        for required in ("regYear", "vehicleTypeCode", "manufacturerCode", "modelCode"):
+            if not args.get(required):
+                return _reject({"error": "MISSING_FIELDS", "message": f"{required} חובה"})
+        new_current = CurrentResolvedVehicle(
+            reg_year=str(args["regYear"]),
+            vehicle_type_code=str(args["vehicleTypeCode"]),
+            manufacturer_code=str(args["manufacturerCode"]),
+            model_code=str(args["modelCode"]),
+            participation=participation,
+        )
+    elif kind == "waiver":
+        maintenance = _as_decimal(args.get("maintenance"))
+        if maintenance is None or not check_numeric_grounding(maintenance, ctx.employee_text):
+            return _reject(
+                {
+                    "error": "UNGROUNDED_AMOUNT",
+                    "message": "סכום האחזקה לא הופיע בדברי העובד/ת - יש לשאול שוב",
+                }
+            )
+        new_current = CurrentWaiver(maintenance=maintenance)
+    elif kind == "no_car":
+        new_current = CurrentNoCar()
+    else:
+        return _reject({"error": "UNKNOWN_KIND", "message": f"קינד לא מוכר: {kind}"})
+
+    candidate_state = ConversationState(
+        profile=ctx.state.profile, current=new_current, alternatives=ctx.state.alternatives
+    )
+    try:
+        compute(candidate_state, ctx.app_data)
+    except ApiError as exc:
+        return _reject({"error": exc.code, "message": exc.message})
+
+    ctx.state = candidate_state
+    return ToolResult(llm_view={"status": "ok", "current": kind})
+
+
+# ---------------------------------------------------------------------------
+# resolve_current_vehicle
+# ---------------------------------------------------------------------------
+
+def _row_view(row: VouRow) -> dict[str, Any]:
+    return {
+        "regYear": row.reg_year,
+        "vehicleTypeCode": row.vehicle_type_code,
+        "manufacturerCode": row.manufacturer_code,
+        "manufacturerName": row.manufacturer_name,
+        "modelCode": row.model_code,
+        "modelDescription": row.model_description,
+        "commercialName": row.commercial_name,
+        "driveCode": row.drive_code,
+        "listPrice": row.list_price,
+        "valueOfUse": row.value_of_use,
+    }
+
+
+def _handle_resolve_current_vehicle(args: dict[str, Any], ctx: ToolContext) -> ToolResult:
+    rules = ctx.app_data.rules
+    tax_year = str(rules.valueOfUse.taxYear)
+
+    car_id = args.get("carId")
+    if car_id:
+        confirmed_reg_year = str(args.get("confirmedRegYear") or "")
+        resolved = resolve_from_catalogue(
+            str(car_id),
+            confirmed_reg_year,
+            catalogue=ctx.app_data.catalogue,
+            vou_index=ctx.app_data.vou_index,
+            vehicle_type_code=rules.catalogue.vehicleTypeCode,
+            tax_year=tax_year,
+        )
+        if resolved is None:
+            return _reject(
+                {
+                    "status": "not_found",
+                    "message": "המזהה או שנת הרישום לא תואמים לקטלוג - בדקו עם הקטלוג המלא",
+                }
+            )
+        ctx.last_vehicle_row = resolved.row
+        return ToolResult(llm_view={"status": "resolved", "candidates": [_row_view(resolved.row)]})
+
+    candidates = search_vehicles(
+        ctx.app_data.vou_index,
+        manufacturer_text=args.get("manufacturerText"),
+        commercial_name=args.get("commercialName"),
+        reg_year=args.get("regYear"),
+        type_code=args.get("typeCode"),
+    )
+    candidates = narrow_candidates(
+        candidates,
+        model_description=args.get("modelDescription"),
+        list_price=args.get("listPrice"),
+        value_of_use=args.get("valueOfUse"),
+    )
+    resolution = resolve_candidates(candidates)
+
+    if isinstance(resolution, ResolvedVehicle):
+        ctx.last_vehicle_row = resolution.row
+        return ToolResult(
+            llm_view={"status": "resolved", "candidates": [_row_view(resolution.row)]}
+        )
+    if isinstance(resolution, EquivalentCandidates):
+        ctx.last_vehicle_row = resolution.candidates[0]
+        return ToolResult(
+            llm_view={
+                "status": "equivalent_candidates",
+                "message": "כמה רשומות תואמות; החישוב זהה לכולן",
+                "candidates": [_row_view(r) for r in resolution.candidates[:10]],
+                "valueOfUse": resolution.value_of_use,
+                "driveCode": resolution.drive_code,
+            }
+        )
+    if isinstance(resolution, AmbiguousVehicle):
+        ctx.blocked_evidence["vehicle_identification"] = True
+        return ToolResult(
+            llm_view={
+                "status": "ambiguous",
+                "candidateCount": len(resolution.candidates),
+                "candidates": [_row_view(r) for r in resolution.candidates[:10]],
+                "distinguishingAttributes": resolution.distinguishing_attributes,
+            }
+        )
+    assert isinstance(resolution, VehicleNotFoundResult)
+    ctx.blocked_evidence["vehicle_identification"] = True
+    return ToolResult(llm_view={"status": "not_found"})
+
+
+# ---------------------------------------------------------------------------
+# list_catalogue
+# ---------------------------------------------------------------------------
+
+
+def _handle_list_catalogue(args: dict[str, Any], ctx: ToolContext) -> ToolResult:
+    max_group = args.get("maxGroup") or ctx.state.profile.group
+    include_family = bool(args.get("includeFamily", False))
+    cars = filter_catalogue_by_group(
+        ctx.app_data.catalogue,
+        ctx.app_data.rules.groupOrder,
+        max_group=max_group,
+        include_family=include_family,
+    )
+    return ToolResult(
+        llm_view={
+            "cars": [
+                {
+                    "id": c.id,
+                    "group": c.group,
+                    "manufacturerName": c.manufacturer_name,
+                    "modelName": c.model_name,
+                    "drive": c.drive,
+                    "companyCost": c.company_cost,
+                    "employeeParticipationDefault": c.employee_participation_default,
+                    "isFamilyCar": c.is_family_car,
+                }
+                for c in cars
+            ]
+        }
+    )
+
+
+# ---------------------------------------------------------------------------
+# check_eligibility
+# ---------------------------------------------------------------------------
+
+
+def _handle_check_eligibility(args: dict[str, Any], ctx: ToolContext) -> ToolResult:
+    choice = str(args.get("choice", ""))
+    profile = ctx.state.profile
+    if profile.group is None:
+        return _reject({"error": "MISSING_GROUP", "message": "קבוצת הזכאות עדיין לא ידועה"})
+
+    consistency, _ = elig.check_profile_consistency(
+        profile.group, profile.occupation, ctx.app_data.occupations
+    )
+    if consistency in (ProfileConsistency.MISMATCH, ProfileConsistency.NOT_IN_TABLE):
+        ctx.blocked_evidence["profile_consistency"] = True
+        return ToolResult(
+            llm_view={
+                "choice": choice,
+                "eligible": None,
+                "reason": "הקבוצה שהוזנה אינה תואמת את טבלת העיסוקים - יש לאשר או לתקן מול העובד/ת",
+            }
+        )
+
+    if choice == "waiver":
+        occupation = next(
+            (o for o in ctx.app_data.occupations if o.name == profile.occupation), None
+        )
+        if occupation is None:
+            return _reject({"error": "UNKNOWN_OCCUPATION", "message": "העיסוק אינו מוכר"})
+        result = elig.check_waiver(occupation)
+        return ToolResult(
+            llm_view={
+                "choice": choice,
+                "eligible": isinstance(result, Eligible),
+                "reason": result.reason,
+            }
+        )
+
+    car = next((c for c in ctx.app_data.catalogue if c.id == choice), None)
+    if car is None:
+        return _reject({"error": "UNKNOWN_CATALOGUE_CAR", "message": f"רכב {choice} אינו בקטלוג"})
+    if car.is_family_car:
+        if profile.children_up_to_max_age is None:
+            return _reject(
+                {"error": "MISSING_CHILDREN_COUNT", "message": "מספר הילדים עדיין לא ידוע"}
+            )
+        result = elig.check_family_track(profile.children_up_to_max_age, ctx.app_data.rules)
+    else:
+        result = elig.check_car_choice(profile.group, car.group, ctx.app_data.rules)
+    return ToolResult(
+        llm_view={
+            "choice": choice,
+            "eligible": isinstance(result, Eligible),
+            "reason": result.reason,
+        }
+    )
+
+
+# ---------------------------------------------------------------------------
+# compare
+# ---------------------------------------------------------------------------
+
+
+def _handle_compare(args: dict[str, Any], ctx: ToolContext) -> ToolResult:
+    choices = args.get("choices") or []
+    alternatives = [AlternativeChoice(choice=str(c)) for c in choices]
+    candidate_state = ConversationState(
+        profile=ctx.state.profile, current=ctx.state.current, alternatives=alternatives
+    )
+    try:
+        result = compute(candidate_state, ctx.app_data)
+    except ApiError as exc:
+        return _reject({"error": exc.code, "message": exc.message})
+
+    ctx.state = candidate_state
+    if result.profile_consistency in (ProfileConsistency.MISMATCH, ProfileConsistency.NOT_IN_TABLE):
+        ctx.blocked_evidence["profile_consistency"] = True
+
+    return ToolResult(
+        llm_view={
+            "missingFields": result.missing,
+            "profileConsistency": result.profile_consistency.value,
+            "todayNetDisplay": result.today_net_display,
+            "alternatives": [
+                {
+                    "choice": a.choice,
+                    "label": a.label,
+                    "eligible": a.eligible,
+                    "reason": a.reason,
+                    "netDisplay": a.net_display,
+                    "diffDisplay": a.diff_display,
+                    "explanation": a.explanation,
+                }
+                for a in result.alternatives
+            ],
+        }
+    )
+
+
+# ---------------------------------------------------------------------------
+# ask_representative
+# ---------------------------------------------------------------------------
+
+_IDENTIFYING_KINDS = ("profile_consistency", "vehicle_identification")
+
+
+def _handle_ask_representative(args: dict[str, Any], ctx: ToolContext) -> ToolResult:
+    kind = str(args.get("kind", ""))
+    target = args.get("target")
+    note = args.get("note")
+
+    if kind == "free_text":
+        if not note:
+            return _reject({"error": "MISSING_NOTE", "message": "free_text חייב note"})
+        ctx.pending_rep_questions.append(
+            PendingRepQuestion(kind=kind, target=None, context={}, question_text=str(note))
+        )
+        return ToolResult(llm_view={"status": "created", "kind": kind, "blocking": False})
+
+    if not isinstance(target, dict) or "scenario" not in target or "field" not in target:
+        return _reject({"error": "INVALID_TARGET", "message": "target.scenario/target.field חובה"})
+
+    blocked = False
+    context: dict[str, Any] = {}
+    question_text = ""
+
+    if kind == "participation_amount":
+        scenario = target.get("scenario")
+        if scenario == "today":
+            result = compute(ctx.state, ctx.app_data)
+            blocked = "current_participation" in result.missing
+            context = {"scenario": "today"}
+            question_text = "חסרה השתתפות העובד/ת ברכב הנוכחי"
+        elif isinstance(scenario, str) and scenario.startswith("alt:"):
+            choice = scenario.removeprefix("alt:")
+            blocked = any(a.choice == choice for a in ctx.state.alternatives)
+            context = {"scenario": scenario, "choice": choice}
+            question_text = f"העובד/ת מערער/ת על סכום ההשתתפות עבור {choice}"
+        if not blocked:
+            return _reject(
+                {"error": "NOT_BLOCKED", "message": "ההשתתפות אינה חסרה ואינה שנויה במחלוקת"}
+            )
+
+    elif kind == "vehicle_identification":
+        blocked = ctx.blocked_evidence.get("vehicle_identification", False)
+        if not blocked:
+            return _reject(
+                {"error": "NOT_BLOCKED", "message": "לא בוצע ניסיון זיהוי רכב שנכשל בשיחה הזו"}
+            )
+        context = {"scenario": target.get("scenario", "today")}
+        question_text = "זיהוי רכב לא הושלם - נדרש אימות נציג"
+
+    elif kind == "profile_consistency":
+        result = compute(ctx.state, ctx.app_data)
+        blocked = result.profile_consistency in (
+            ProfileConsistency.MISMATCH,
+            ProfileConsistency.NOT_IN_TABLE,
+        )
+        if not blocked:
+            return _reject({"error": "NOT_BLOCKED", "message": "אין אי-התאמה בין קבוצה לעיסוק"})
+        context = {
+            "statedGroup": ctx.state.profile.group,
+            "statedOccupation": ctx.state.profile.occupation,
+            "tableGroup": result.profile_consistency_table_group,
+        }
+        question_text = "העובד/ת שמר/ה על קבוצה שאינה תואמת את טבלת העיסוקים"
+
+    else:
+        return _reject({"error": "UNKNOWN_KIND", "message": f"סוג שאלה לא מוכר: {kind}"})
+
+    if kind in _IDENTIFYING_KINDS and not ctx.rep_contact:
+        return _reject(
+            {
+                "error": "MISSING_REP_CONTACT",
+                "message": "חסר מספר עובד/ת לזיהוי מול הנציג - יש לבקש מהעובד/ת למלא אותו",
+            }
+        )
+
+    ctx.pending_rep_questions.append(
+        PendingRepQuestion(kind=kind, target=target, context=context, question_text=question_text)
+    )
+    return ToolResult(llm_view={"status": "created", "kind": kind, "blocking": True})
+
+
+# ---------------------------------------------------------------------------
+# Registry
+# ---------------------------------------------------------------------------
+
+_HANDLERS: dict[str, Any] = {
+    "update_profile": _handle_update_profile,
+    "set_current_situation": _handle_set_current_situation,
+    "resolve_current_vehicle": _handle_resolve_current_vehicle,
+    "list_catalogue": _handle_list_catalogue,
+    "check_eligibility": _handle_check_eligibility,
+    "compare": _handle_compare,
+    "ask_representative": _handle_ask_representative,
+}
+
+TOOL_SPECS: list[ToolSpec] = [
+    ToolSpec(
+        name="update_profile",
+        description=(
+            "Save salary/profile fields the employee just stated (group, occupation, base_salary, "
+            "commissions, bonus, pension_rate_percent, study_fund_rate_percent, credit_points, "
+            "children_up_to_max_age). Only values literally present in the employee's own message "
+            "are accepted - a value you infer or round yourself is rejected."
+        ),
+        parameters={
+            "type": "object",
+            "properties": {
+                "group": {"type": "string"},
+                "occupation": {"type": "string"},
+                "base_salary": {"type": "number"},
+                "commissions": {"type": "number"},
+                "bonus": {"type": "number"},
+                "pension_rate_percent": {"type": "number"},
+                "study_fund_rate_percent": {"type": "number"},
+                "credit_points": {"type": "number"},
+                "children_up_to_max_age": {"type": "integer"},
+            },
+        },
+    ),
+    ToolSpec(
+        name="set_current_situation",
+        description=(
+            "Set the employee's current car/waiver/no-car situation once known. kind is one of "
+            "catalogue_car (carId, confirmedRegYear), resolved_vehicle (regYear, vehicleTypeCode, "
+            "manufacturerCode, modelCode - from resolve_current_vehicle), waiver (maintenance), "
+            "or no_car. participation is optional (the employee's own stated amount)."
+        ),
+        parameters={
+            "type": "object",
+            "properties": {
+                "kind": {
+                    "type": "string",
+                    "enum": ["catalogue_car", "resolved_vehicle", "waiver", "no_car"],
+                },
+                "carId": {"type": "string"},
+                "confirmedRegYear": {"type": "string"},
+                "regYear": {"type": "string"},
+                "vehicleTypeCode": {"type": "string"},
+                "manufacturerCode": {"type": "string"},
+                "modelCode": {"type": "string"},
+                "maintenance": {"type": "number"},
+                "participation": {"type": "number"},
+            },
+            "required": ["kind"],
+        },
+    ),
+    ToolSpec(
+        name="resolve_current_vehicle",
+        description=(
+            "Identify a non-catalogue current car from the Tax Authority database (DATA-11). Pass "
+            "carId+confirmedRegYear for a catalogue pick, or manufacturerText/commercialName/"
+            "regYear/typeCode to search, optionally narrowed by modelDescription/listPrice/"
+            "valueOfUse. Returns status resolved/equivalent_candidates/ambiguous/not_found."
+        ),
+        parameters={
+            "type": "object",
+            "properties": {
+                "carId": {"type": "string"},
+                "confirmedRegYear": {"type": "string"},
+                "manufacturerText": {"type": "string"},
+                "commercialName": {"type": "string"},
+                "regYear": {"type": "string"},
+                "typeCode": {"type": "string"},
+                "modelDescription": {"type": "string"},
+                "listPrice": {"type": "integer"},
+                "valueOfUse": {"type": "integer"},
+            },
+        },
+    ),
+    ToolSpec(
+        name="list_catalogue",
+        description=(
+            "List catalogue cars available to the employee (own group or lower; "
+            "family cars if includeFamily)."
+        ),
+        parameters={
+            "type": "object",
+            "properties": {
+                "maxGroup": {"type": "string"},
+                "includeFamily": {"type": "boolean"},
+            },
+        },
+    ),
+    ToolSpec(
+        name="check_eligibility",
+        description=(
+            "Check whether a single catalogue car id or 'waiver' is eligible for the employee, "
+            "before adding it to compare."
+        ),
+        parameters={
+            "type": "object",
+            "properties": {"choice": {"type": "string"}},
+            "required": ["choice"],
+        },
+    ),
+    ToolSpec(
+        name="compare",
+        description=(
+            "Compute the full comparison (today vs. the given alternatives). choices is a list "
+            "of catalogue CAR-xx ids or 'waiver'."
+        ),
+        parameters={
+            "type": "object",
+            "properties": {
+                "choices": {"type": "array", "items": {"type": "string"}},
+            },
+            "required": ["choices"],
+        },
+    ),
+    ToolSpec(
+        name="ask_representative",
+        description=(
+            "Escalate to the human representative. kind is participation_amount, "
+            "vehicle_identification, profile_consistency or free_text. For the first three, target "
+            "must reference a scenario this conversation already found blocked (a missing/disputed "
+            "participation, a failed vehicle resolution, or a kept group/occupation mismatch) - "
+            "calling this speculatively is rejected. free_text needs only note."
+        ),
+        parameters={
+            "type": "object",
+            "properties": {
+                "kind": {
+                    "type": "string",
+                    "enum": [
+                        "participation_amount",
+                        "vehicle_identification",
+                        "profile_consistency",
+                        "free_text",
+                    ],
+                },
+                "target": {
+                    "type": "object",
+                    "properties": {"scenario": {"type": "string"}, "field": {"type": "string"}},
+                },
+                "note": {"type": "string"},
+            },
+            "required": ["kind"],
+        },
+    ),
+]
+
+
+def execute_tool(name: str, arguments: dict[str, Any], ctx: ToolContext) -> ToolResult:
+    handler = _HANDLERS.get(name)
+    if handler is None:
+        return _reject({"error": "UNKNOWN_TOOL", "message": f"כלי לא מוכר: {name}"})
+    return handler(arguments, ctx)  # type: ignore[no-any-return]

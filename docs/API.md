@@ -7,9 +7,10 @@ document's implementation on every `scripts\check.ps1 -Phase 4+` run (`python -m
 app.export_openapi` + `npm run gen:api`); TypeScript types for the frontend are generated from it
 into `frontend/src/api/types.generated.ts`.
 
-No endpoint in this document calls an LLM. The conversational agent (Phase 5) is a separate layer
-that calls these same deterministic endpoints and the `domain/` engine through its own tools; it
-does not introduce new HTTP routes for computing numbers.
+Only one endpoint in this document calls an LLM: `POST /api/conversations/{id}/messages` (Phase 5).
+It is the one HTTP route the conversational agent introduces, and it computes no number itself —
+every tool the agent calls bottoms out in the same `domain/`/`data/` code every other endpoint here
+uses (AGENT-04). Every other endpoint is, as before, purely deterministic.
 
 ## Conventions
 
@@ -56,9 +57,23 @@ pure re-derivation from stored state. 200 or 404 `CONVERSATION_NOT_FOUND`.
                            "tableGroup": "ג" | null },          // BR-13
   "today": null,                                   // or { "netDisplay": 11032, "breakdown": { ... } } once computable
   "alternativeResults": [],                        // one entry per requested alternative, see below
-  "openQuestions": [ { "id": "uuid", "kind": "...", "questionText": "...", "status": "open", "createdAt": "..." } ]
+  "openQuestions": [ { "id": "uuid", "kind": "...", "questionText": "...", "status": "open", "createdAt": "..." } ],
+  "messages": []                                   // the full transcript (Phase 5), see "Messages" below
 }
 ```
+
+`busy` is true while a turn or continuation holds the lease, or a continuation is still owed
+(PER-05) — the employee UI polls and disables the message box while this is true (UIE-06).
+
+#### Messages
+
+Each entry: `{ "id", "role": "user"|"assistant"|"tool"|"event", "content": {...}, "createdAt",
+"continuationFor": "uuid"|null }`. A chat UI renders `user`/`assistant` rows by `content.text`;
+`tool` rows (`{"tool", "callId", "result"}`) and `event` rows (a deterministic system note, e.g. a
+representative's answer) are for debugging/audit, not meant to be shown to the employee verbatim.
+`continuationFor` is set only on the one follow-up message answering a given representative
+question (AGENT-07) — the `messages.continuation_for` column's UNIQUE index guarantees at most one
+such row per question even under a retry race (PER-05).
 
 `today.breakdown` (CALC-12, every field is a money value):
 `gross, valueOfUse, maintenance, electricGross, taxable, taxRaw, credits, incomeTax,
@@ -119,6 +134,29 @@ Replaces the alternative list wholesale (BR-16: each entry is a catalogue `CAR-x
 literal `"waiver"` — anything else is a 422 `UNKNOWN_CATALOGUE_CAR` or a schema-level 422 before it
 even reaches the engine). Body: `{ "alternatives": [{ "choice": "CAR-10", "participationOverride": null }, ...] }`.
 200 with the recomputed comparison, 404, 409 (same as PATCH).
+
+### `POST /api/conversations/{id}/messages`
+
+One employee turn (AGENT-01..11, Phase 5). Body: `{ "text": "<1-4000 chars>" }`. The agent runs a
+bounded loop (`AGENT_MAX_TOOL_STEPS`, default 6) of tool calls — `update_profile`,
+`set_current_situation`, `resolve_current_vehicle`, `list_catalogue`, `check_eligibility`,
+`compare`, `ask_representative` — each persisted as it happens, then writes one guarded (SEC-07)
+assistant message. 200 with the recomputed `ConversationResponse` (including the new `messages`).
+
+- 404 `CONVERSATION_NOT_FOUND`.
+- 409 `CONVERSATION_BUSY` if another turn or continuation already holds the turn lease (PER-05) —
+  nothing is stored for this call in that case. Also 409 (same code) if the lease was lost to a
+  concurrent request mid-turn; retry the message.
+- 409 `STATE_VERSION_CONFLICT` on a concurrent state write race (rare — a turn already excludes a
+  second turn via the lease above; this covers a rep answer landing mid-turn).
+
+`ask_representative` only ever creates a `rep_questions` row when the deterministic layer itself
+already found something blocked this turn (a missing/disputed participation, a failed
+`resolve_current_vehicle` call, or a `profileConsistency` of `mismatch`/`not_in_table`) — a
+speculative call is rejected back to the agent with `{"error": "NOT_BLOCKED"}` and never reaches
+the database. When the kind needs representative identification
+(`profile_consistency`/`vehicle_identification`) and the employee has not yet set `rep-contact`
+(Q2), the tool returns `{"error": "MISSING_REP_CONTACT"}` instead of creating the question.
 
 ### `PUT /api/conversations/{id}/rep-contact`
 
@@ -213,13 +251,16 @@ question does not exist.
 DB is down — `dbReachable: false` is a normal response, not a 503, so a monitoring probe gets a
 clean signal either way.
 
-## What is deliberately not here yet (Phase 5+)
+## What is deliberately not here yet (Phase 6+)
 
-- `POST /api/conversations/{id}/messages` (the employee chat turn) — needs the LLM orchestrator.
-- An endpoint to *create* a rep question (`ask_representative`) — it is a tool the agent calls
-  internally, gated on a deterministically-detected blocked state, not a public HTTP action.
-- Any endpoint that reveals the turn lease / continuation machinery to a client — PER-05's
-  primitives (`acquire_turn_lease`, `release_turn_lease`, the conditional rep-answer update) exist
-  in `app/persistence/repositories.py` and are tested directly (`tests/integration/
-  test_per05_concurrency.py`), but nothing public exercises them yet because nothing public holds
-  a turn open yet.
+- The employee and representative UI screens (Phases 6-7) — this phase only adds the HTTP/agent
+  layer they will call.
+- An endpoint to *create* a rep question directly — `ask_representative` is a tool the agent calls
+  internally, gated on a deterministically-detected blocked state, not a public HTTP action in its
+  own right.
+- Any endpoint that reveals the turn-lease/continuation machinery itself to a client — PER-05's
+  primitives (`acquire_turn_lease`, `release_turn_lease`, the sweeper) exist in
+  `app/persistence/repositories.py` / `app/agent/sweeper.py` and are tested directly
+  (`tests/integration/test_per05_concurrency.py`, `tests/integration/
+  test_continuation_sweeper.py`); `busy` on `ConversationResponse` is the only client-visible
+  trace of them.

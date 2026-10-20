@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, Query
 from app.api.deps import get_app_data
 from app.api.schemas import CatalogueCarResponse
 from app.app_data import AppData
-from app.data.catalogue import CatalogueCar
+from app.data.catalogue import CatalogueCar, filter_catalogue_by_group
 
 router = APIRouter(prefix="/api/catalogue", tags=["catalogue"])
 
@@ -36,14 +36,10 @@ def list_catalogue(
     familyEligible: bool = Query(default=False),
     app_data: AppData = Depends(get_app_data),
 ) -> list[CatalogueCarResponse]:
-    cars = app_data.catalogue
-    if group is not None:
-        order = app_data.rules.groupOrder
-        allowed_index = order.index(group) if group in order else -1
-        cars = [
-            c
-            for c in cars
-            if (not c.is_family_car and c.group in order and order.index(c.group) <= allowed_index)
-            or (c.is_family_car and familyEligible)
-        ]
+    cars = filter_catalogue_by_group(
+        app_data.catalogue,
+        app_data.rules.groupOrder,
+        max_group=group,
+        include_family=familyEligible,
+    )
     return [_to_response(c) for c in cars]

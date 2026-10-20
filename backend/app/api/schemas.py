@@ -97,6 +97,19 @@ class RepQuestionSummary(BaseModel):
     createdAt: datetime
 
 
+class MessageResponse(BaseModel):
+    """One row of the conversation transcript (AGENT-07, UIE-01). ``content``
+    is the same shape the agent persisted - a chat UI renders it by ``role``
+    (``user``/``assistant`` show ``content.text``; ``tool`` and ``event`` rows
+    are for debugging/audit, not meant to be shown verbatim to the employee)."""
+
+    id: uuid.UUID
+    role: str
+    content: dict[str, object]
+    createdAt: datetime
+    continuationFor: uuid.UUID | None = None
+
+
 class ConversationResponse(BaseModel):
     id: uuid.UUID
     status: str
@@ -110,6 +123,13 @@ class ConversationResponse(BaseModel):
     today: TodayResponse | None
     alternativeResults: list[AlternativeResponse]
     openQuestions: list[RepQuestionSummary]
+    messages: list[MessageResponse] = Field(default_factory=list)
+
+
+class PostMessageRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    text: str = Field(min_length=1, max_length=4000)
 
 
 class ProfilePatchRequest(BaseModel):

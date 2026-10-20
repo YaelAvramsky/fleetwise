@@ -1,3 +1,6 @@
+import asyncio
+import contextlib
+import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
@@ -5,6 +8,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
 
+from app.agent.sweeper import sweep_once
 from app.api.errors import register_error_handlers
 from app.api.routers import catalogue as catalogue_router
 from app.api.routers import conversations as conversations_router
@@ -20,6 +24,8 @@ from app.data.vou_csv import load_vou_csv
 from app.persistence.db import make_engine, make_session_factory
 from app.settings import settings
 
+logger = logging.getLogger(__name__)
+
 
 def create_app(*, database_url: str | None = None) -> FastAPI:
     """``database_url`` is overridable so tests can bind the same app wiring
@@ -28,6 +34,17 @@ def create_app(*, database_url: str | None = None) -> FastAPI:
     resolved_database_url = database_url or settings.database_url
     engine = make_engine(resolved_database_url)
     session_factory = make_session_factory(engine)
+
+    async def _sweep_loop() -> None:
+        """PER-05 §5.5 step 5: retries any continuation a background task
+        failed to complete, including after a process restart. Runs once
+        immediately, then every ``settings.sweep_interval_seconds``."""
+        while True:
+            try:
+                await asyncio.to_thread(sweep_once, session_factory, app.state.data)
+            except Exception:
+                logger.exception("Continuation sweep iteration failed")
+            await asyncio.sleep(settings.sweep_interval_seconds)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -46,7 +63,11 @@ def create_app(*, database_url: str | None = None) -> FastAPI:
         )
         app.state.engine = engine
         app.state.session_factory = session_factory
+        sweep_task = asyncio.create_task(_sweep_loop())
         yield
+        sweep_task.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await sweep_task
         engine.dispose()
 
     app = FastAPI(title="FleetWise API", version="0.1.0", lifespan=lifespan)
