@@ -23,6 +23,10 @@ from sqlalchemy.orm import Session
 
 from app.persistence.orm import Calculation, Conversation, Message, RepQuestion
 
+_RESOLVED_QUESTION_IDS = select(Message.continuation_for).where(
+    Message.continuation_for.is_not(None)
+)
+
 
 class NotFoundError(Exception):
     """No row exists for the given id."""
@@ -241,6 +245,24 @@ class RepQuestionRepository:
         if status is not None:
             stmt = stmt.where(RepQuestion.status == status)
         return list(self._session.execute(stmt).scalars())
+
+    def find_unresolved_answered(self, conversation_id: uuid.UUID) -> RepQuestion | None:
+        """PER-05/AGENT-07: the answered question (if any) that still has no
+        follow-up message. Used by the continuation sweeper to know *which*
+        question a conversation's ``pending_continuation`` flag refers to,
+        without a dedicated foreign-key column on ``conversations``."""
+        stmt = (
+            select(RepQuestion)
+            .where(
+                RepQuestion.conversation_id == conversation_id,
+                RepQuestion.status == "answered",
+                RepQuestion.kind != "free_text",
+                RepQuestion.id.not_in(_RESOLVED_QUESTION_IDS),
+            )
+            .order_by(RepQuestion.answered_at)
+            .limit(1)
+        )
+        return self._session.execute(stmt).scalar_one_or_none()
 
     def count_open_blocking(self, conversation_id: uuid.UUID) -> int:
         """BR-12/AGENT-06: a ``free_text`` question never blocks the conversation."""

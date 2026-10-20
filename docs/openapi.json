@@ -175,6 +175,60 @@
         }
       }
     },
+    "/api/conversations/{conversation_id}/messages": {
+      "post": {
+        "tags": [
+          "conversations"
+        ],
+        "summary": "Post Message",
+        "description": "One employee turn (AGENT-01..11). PER-05 §5.5 step 1: the turn lease is\nacquired before anything is stored, and released (fenced on the token)\nbefore this request's single transaction commits - a lease lost to a\nconcurrent request rolls back everything this call did.",
+        "operationId": "post_message_api_conversations__conversation_id__messages_post",
+        "parameters": [
+          {
+            "name": "conversation_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Conversation Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PostMessageRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConversationResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/conversations/{conversation_id}/rep-contact": {
       "put": {
         "tags": [
@@ -1120,6 +1174,13 @@
             },
             "type": "array",
             "title": "Openquestions"
+          },
+          "messages": {
+            "items": {
+              "$ref": "#/components/schemas/MessageResponse"
+            },
+            "type": "array",
+            "title": "Messages"
           }
         },
         "type": "object",
@@ -1391,6 +1452,49 @@
         "type": "object",
         "title": "HTTPValidationError"
       },
+      "MessageResponse": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "role": {
+            "type": "string",
+            "title": "Role"
+          },
+          "content": {
+            "type": "object",
+            "title": "Content"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Createdat"
+          },
+          "continuationFor": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Continuationfor"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "role",
+          "content",
+          "createdAt"
+        ],
+        "title": "MessageResponse",
+        "description": "One row of the conversation transcript (AGENT-07, UIE-01). ``content``\nis the same shape the agent persisted - a chat UI renders it by ``role``\n(``user``/``assistant`` show ``content.text``; ``tool`` and ``event`` rows\nare for debugging/audit, not meant to be shown verbatim to the employee)."
+      },
       "MoneyValue": {
         "properties": {
           "value": {
@@ -1448,6 +1552,22 @@
           "maintenanceAmount"
         ],
         "title": "OccupationResponse"
+      },
+      "PostMessageRequest": {
+        "properties": {
+          "text": {
+            "type": "string",
+            "maxLength": 4000,
+            "minLength": 1,
+            "title": "Text"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "text"
+        ],
+        "title": "PostMessageRequest"
       },
       "ProfileConsistencyResponse": {
         "properties": {

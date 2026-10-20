@@ -6,7 +6,7 @@ from __future__ import annotations
 from collections.abc import Iterator
 
 from fastapi import Header, Request
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
 from app.api.errors import ApiError
 from app.app_data import AppData
@@ -27,6 +27,14 @@ def get_db(request: Request) -> Iterator[Session]:
 
 def get_app_data(request: Request) -> AppData:
     return request.app.state.data  # type: ignore[no-any-return]
+
+
+def get_session_factory(request: Request) -> sessionmaker[Session]:
+    """Used only where a handler must open a *second*, independent session -
+    the continuation background task (PER-05 §5.5 step 5), which must not
+    share the request's own session (that one is closed once the response is
+    sent, before the background task runs)."""
+    return request.app.state.session_factory  # type: ignore[no-any-return]
 
 
 def require_rep_token(x_rep_token: str | None = Header(default=None)) -> None:

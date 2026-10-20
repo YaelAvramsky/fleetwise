@@ -2,15 +2,16 @@
 
 A Hebrew (RTL) chatbot that tells an employee what happens to their net salary if they switch car, go electric, take the large-family track, or give up the car. See [SPEC.md](SPEC.md) for the full requirements and [PLAN.md](PLAN.md) for the phased implementation plan this repository follows.
 
-**Status:** Phase 4 (Persistence and REST API) — on top of the deterministic
-engine (Phase 3) and the data loaders (Phase 2), every non-agent endpoint now
-exists and is backed by PostgreSQL: creating a conversation, correcting
-profile/current-car data, replacing the compared alternatives, the catalogue/
-occupations/vehicle-lookup endpoints, and the full representative
-question-and-answer flow (`docs/API.md` is the contract). State survives a
-restart, and two concurrent writers to the same conversation or the same rep
-question resolve to exactly one winner (PER-05). The conversational agent and
-the employee/representative UI screens are Phases 5-7.
+**Status:** Phase 5 (Agent and tools) — on top of persistence/REST (Phase 4),
+the deterministic engine (Phase 3) and the data loaders (Phase 2), a Hebrew
+conversational agent now runs `POST /api/conversations/{id}/messages`: it
+collects only missing profile/car data, calls typed tools that delegate to
+the engine for every number and every eligibility verdict, and escalates to
+the representative only when the deterministic layer itself reports a
+blocked state (a missing/disputed participation, a failed vehicle
+resolution, or a kept group/occupation mismatch). `LLM_PROVIDER=scripted`
+(the default) drives the whole suite with no network call; `anthropic` is the
+live option. The employee/representative UI screens are Phases 6-7.
 
 ## Stack
 
@@ -55,7 +56,7 @@ npm --prefix frontend run dev
 ## Verifying (the gate command)
 
 ```powershell
-powershell -NoProfile -File scripts\check.ps1 -Phase 4
+powershell -NoProfile -File scripts\check.ps1 -Phase 5
 ```
 
 `check.ps1 -Phase N` runs every check introduced at phase ≤ N, in order, and stops at the first failure. It is the single command that must exit 0 before a phase is considered complete (see `PLAN.md` §14). From `-Phase 4` on, it starts `docker compose up -d db` itself and waits for it to report healthy before running the test suite, so you do not need to start it by hand first (it is still fine to leave it running from the Setup step above).
@@ -68,6 +69,8 @@ Phase 3 adds: the full unit-test suite for the pure calculation engine in `app/d
 
 Phase 4 adds: Alembic migrations (`backend/alembic/`) against a dedicated `fleetwise_test` database created on demand; API tests for every endpoint in `docs/API.md`, including every documented 401/404/409/422 path; the PER-05 concurrency tests (a turn-lease claim race, a stale-token release, a duplicate `continuation_for`, and two simultaneous rep answers, each run across genuinely separate DB connections); and an OpenAPI export (`python -m app.export_openapi`) plus `npm run gen:api`, diffed against the committed `docs/openapi.json` / `frontend/src/api/types.generated.ts`. Tests that need Postgres are marked `postgres` and skip themselves with a clear message (instead of failing) if `docker compose up -d db` has not been run — so `-Phase 1..3` stay green on a machine without Docker running, while `-Phase 4+` starts the DB itself and runs them for real.
 
+Phase 5 adds: unit tests for every agent tool (`app/agent/tools.py`) against the real data files, the output guard (`app/agent/guard.py` — ungrounded numbers and eligibility-verdict phrasing are both rejected) and the message redactor (`app/agent/redaction.py`); scripted end-to-end conversations for all 6 §10 reference employees plus a field-role waiver refusal and an "estimate it for me" refusal, driven through `POST /messages` with no network call (`LLM_PROVIDER=scripted`); a `CONVERSATION_BUSY` (409) test for the turn lease; and an escalation → representative-answer → exactly-one-follow-up test, including the in-process sweeper picking up a continuation a background task never ran (`tests/integration/test_continuation_sweeper.py`, `postgres`-marked).
+
 ## Configuration
 
 `config/rules.json` is the supplied rules file (`קובץ הכללים לדוגמה ... (JSON).json`) plus three additions the engine needs that were not in the original (approved in `PLAN.md` §6.2 A4-A6):
@@ -77,6 +80,17 @@ Phase 4 adds: Alembic migrations (`backend/alembic/`) against a dedicated `fleet
 - `electric.eligibleDriveCodes: ["3"]` — the electric bonus applies to drive code 3 (electric) only, not 2 (plug-in).
 
 The original file at the repo root is left untouched as a reference. A pilot replaces `config/rules.json` with real data; it never needs to touch code (DATA-10, enforced by `tests/unit/test_no_business_literals.py` once `app/domain/` exists).
+
+## Agent / LLM provider
+
+`LLM_PROVIDER` (see `.env.example`) selects what answers `POST /api/conversations/{id}/messages`:
+
+- `scripted` (the default): a deterministic, offline provider (`app/agent/providers/scripted.py`) that drives the same tool-calling loop a real model would, with no network call. Every automated test and the offline demo use this.
+- `anthropic`: the live provider (`app/agent/providers/anthropic_provider.py`). Requires `ANTHROPIC_API_KEY`; `ANTHROPIC_MODEL` defaults to `claude-sonnet-5`. The agent never computes a number or decides eligibility itself in either mode — every tool call bottoms out in `app/domain/` and `app/data/` (AGENT-04).
+
+The agent never asks for a name, ID number, phone or email (SEC-08); if an employee types one anyway, it is redacted (`app/agent/redaction.py`) before being stored or sent to the model. An output guard (`app/agent/guard.py`) rejects any LLM-authored number that cannot be traced back to the employee's own words or a tool result, and rejects eligibility-verdict phrasing outright, falling back to a deterministic Hebrew template rather than ever showing an ungrounded claim (SEC-07).
+
+Escalation to the representative (`ask_representative`) and the resume flow after they answer (PER-05 §5.5) use the same turn-lease and `continuation_for` primitives introduced in Phase 4; `TURN_LEASE_SECONDS` / `SWEEP_INTERVAL_SECONDS` / `MAX_CONTINUATION_ATTEMPTS` (see `.env.example`) control that timing, not any business rule.
 
 ## Database and migrations
 

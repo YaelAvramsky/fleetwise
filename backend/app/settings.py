@@ -47,5 +47,9 @@ class Settings(BaseSettings):
     sweep_interval_seconds: int = 10
     max_continuation_attempts: int = 3
 
+    # Agent (Phase 5): the per-turn tool-call step cap (AGENT-12's loop-step
+    # cap) - not a business rule, so it is not read from config/rules.json.
+    agent_max_tool_steps: int = 6
+
 
 settings = Settings()

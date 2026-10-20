@@ -1,0 +1,315 @@
+"""Agent tool handlers (AGENT-03). Each tool is exercised directly against a
+``ToolContext`` built from the real data files - no LLM, no DB. ``compare``
+is checked against the same golden reference the domain engine itself is
+tested against (E-001), so a regression here would also break Phase 3's
+gate, not just this one.
+"""
+
+from __future__ import annotations
+
+from decimal import Decimal
+
+from app.agent.tools import ToolContext, execute_tool
+from app.api.state_schemas import (
+    ConversationState,
+    CurrentCatalogueCar,
+    CurrentWaiver,
+    ProfileState,
+)
+from app.app_data import AppData
+
+E001_PROFILE = ProfileState(
+    group="ג",
+    occupation="מנהל/ת מוצר",
+    base_salary=Decimal(18500),
+    commissions=Decimal(0),
+    bonus=Decimal(0),
+    pension_rate_percent=Decimal(6),
+    study_fund_rate_percent=Decimal("2.5"),
+    credit_points=Decimal("2.75"),
+    children_up_to_max_age=2,
+)
+E001_CURRENT = CurrentCatalogueCar(
+    car_id="CAR-09", confirmed_reg_year="2025", participation=Decimal(300)
+)
+
+
+def _ctx(
+    app_data: AppData, state: ConversationState, *, employee_text: str = ""
+) -> ToolContext:
+    return ToolContext(
+        app_data=app_data, state=state, employee_text=employee_text, rep_contact=None
+    )
+
+
+# ---------------------------------------------------------------------------
+# update_profile
+# ---------------------------------------------------------------------------
+
+
+def test_update_profile_accepts_a_grounded_value(app_data: AppData) -> None:
+    ctx = _ctx(app_data, ConversationState(), employee_text="הבסיס שלי הוא 18500")
+    result = execute_tool("update_profile", {"base_salary": 18500}, ctx)
+    assert result.llm_view == {"updated": ["base_salary"], "rejected": []}
+    assert ctx.state.profile.base_salary == Decimal("18500")
+
+
+def test_update_profile_rejects_an_ungrounded_value(app_data: AppData) -> None:
+    ctx = _ctx(app_data, ConversationState(), employee_text="אין נתוני שכר בהודעה הזו")
+    result = execute_tool("update_profile", {"base_salary": 18500}, ctx)
+    assert result.llm_view == {"updated": [], "rejected": ["base_salary"]}
+    assert ctx.state.profile.base_salary is None
+
+
+def test_update_profile_applies_grounded_and_rejects_ungrounded_in_one_call(
+    app_data: AppData,
+) -> None:
+    ctx = _ctx(app_data, ConversationState(), employee_text="קבוצה ג, בסיס 18500")
+    result = execute_tool(
+        "update_profile", {"group": "ג", "base_salary": 18500, "bonus": 2000}, ctx
+    )
+    assert set(result.llm_view["updated"]) == {"group", "base_salary"}  # type: ignore[index]
+    assert result.llm_view["rejected"] == ["bonus"]
+    assert ctx.state.profile.group == "ג"
+    assert ctx.state.profile.bonus is None
+
+
+# ---------------------------------------------------------------------------
+# set_current_situation
+# ---------------------------------------------------------------------------
+
+
+def test_set_current_situation_catalogue_car_happy_path(app_data: AppData) -> None:
+    ctx = _ctx(
+        app_data,
+        ConversationState(profile=E001_PROFILE),
+        employee_text="היום יש לי COROLLA CROSS משנת 2025, השתתפות 300",
+    )
+    result = execute_tool(
+        "set_current_situation",
+        {
+            "kind": "catalogue_car",
+            "carId": "CAR-09",
+            "confirmedRegYear": "2025",
+            "participation": 300,
+        },
+        ctx,
+    )
+    assert result.llm_view == {"status": "ok", "current": "catalogue_car"}
+    assert isinstance(ctx.state.current, CurrentCatalogueCar)
+    assert ctx.state.current.participation == Decimal("300")
+
+
+def test_set_current_situation_rejects_reg_year_mismatch(app_data: AppData) -> None:
+    ctx = _ctx(app_data, ConversationState(profile=E001_PROFILE), employee_text="שנת 2019")
+    result = execute_tool(
+        "set_current_situation",
+        {"kind": "catalogue_car", "carId": "CAR-09", "confirmedRegYear": "2019"},
+        ctx,
+    )
+    assert result.llm_view["error"] == "REG_YEAR_MISMATCH"
+    assert ctx.state.current is None
+
+
+def test_set_current_situation_rejects_ungrounded_waiver_amount(app_data: AppData) -> None:
+    ctx = _ctx(app_data, ConversationState(profile=E001_PROFILE), employee_text="אני בוויתור")
+    result = execute_tool("set_current_situation", {"kind": "waiver", "maintenance": 1500}, ctx)
+    assert result.llm_view["error"] == "UNGROUNDED_AMOUNT"
+    assert ctx.state.current is None
+
+
+def test_set_current_situation_waiver_with_grounded_amount(app_data: AppData) -> None:
+    profile = E001_PROFILE.model_copy(update={"occupation": "מפתח/ת תוכנה", "group": "ב"})
+    ctx = _ctx(app_data, ConversationState(profile=profile), employee_text="אחזקת רכב 1500")
+    result = execute_tool("set_current_situation", {"kind": "waiver", "maintenance": 1500}, ctx)
+    assert result.llm_view == {"status": "ok", "current": "waiver"}
+    assert isinstance(ctx.state.current, CurrentWaiver)
+    assert ctx.state.current.maintenance == Decimal("1500")
+
+
+# ---------------------------------------------------------------------------
+# resolve_current_vehicle
+# ---------------------------------------------------------------------------
+
+
+def test_resolve_current_vehicle_catalogue_pick(app_data: AppData) -> None:
+    ctx = _ctx(app_data, ConversationState())
+    result = execute_tool(
+        "resolve_current_vehicle", {"carId": "CAR-09", "confirmedRegYear": "2025"}, ctx
+    )
+    assert result.llm_view["status"] == "resolved"
+    assert ctx.blocked_evidence == {}
+
+
+def test_resolve_current_vehicle_ambiguous_sets_blocked_evidence(app_data: AppData) -> None:
+    """PLAN.md §4.1 evidence: 6 unrelated MAZDA 3 / 2025 rows exist, and
+    without narrowing they do not all share value of use + drive code."""
+    ctx = _ctx(app_data, ConversationState())
+    result = execute_tool(
+        "resolve_current_vehicle", {"commercialName": "MAZDA 3", "regYear": "2025"}, ctx
+    )
+    assert result.llm_view["status"] in ("ambiguous", "equivalent_candidates")
+    if result.llm_view["status"] == "ambiguous":
+        assert ctx.blocked_evidence.get("vehicle_identification") is True
+
+
+def test_resolve_current_vehicle_not_found_sets_blocked_evidence(app_data: AppData) -> None:
+    ctx = _ctx(app_data, ConversationState())
+    result = execute_tool(
+        "resolve_current_vehicle", {"commercialName": "NO-SUCH-MODEL-XYZ", "regYear": "2025"}, ctx
+    )
+    assert result.llm_view == {"status": "not_found"}
+    assert ctx.blocked_evidence.get("vehicle_identification") is True
+
+
+# ---------------------------------------------------------------------------
+# list_catalogue
+# ---------------------------------------------------------------------------
+
+
+def test_list_catalogue_filters_by_group(app_data: AppData) -> None:
+    ctx = _ctx(app_data, ConversationState(profile=ProfileState(group="א")))
+    result = execute_tool("list_catalogue", {}, ctx)
+    groups = {car["group"] for car in result.llm_view["cars"]}  # type: ignore[union-attr]
+    assert groups == {"א"}
+
+
+def test_list_catalogue_includes_family_cars_when_asked(app_data: AppData) -> None:
+    ctx = _ctx(app_data, ConversationState(profile=ProfileState(group="ד")))
+    result = execute_tool("list_catalogue", {"includeFamily": True}, ctx)
+    ids = {car["id"] for car in result.llm_view["cars"]}  # type: ignore[union-attr]
+    assert "CAR-19" in ids and "CAR-20" in ids
+
+
+# ---------------------------------------------------------------------------
+# check_eligibility
+# ---------------------------------------------------------------------------
+
+
+def test_check_eligibility_eligible_car(app_data: AppData) -> None:
+    ctx = _ctx(app_data, ConversationState(profile=E001_PROFILE))
+    result = execute_tool("check_eligibility", {"choice": "CAR-10"}, ctx)
+    assert result.llm_view["eligible"] is True
+
+
+def test_check_eligibility_ineligible_higher_group(app_data: AppData) -> None:
+    # רכז/ת רכש is group א in the occupation table - no mismatch, so the
+    # group-order check itself (not the BR-13 consistency gate) decides this.
+    profile = E001_PROFILE.model_copy(update={"group": "א", "occupation": "רכז/ת רכש"})
+    ctx = _ctx(app_data, ConversationState(profile=profile))
+    result = execute_tool("check_eligibility", {"choice": "CAR-09"}, ctx)  # ג car, group א employee
+    assert result.llm_view["eligible"] is False
+
+
+def test_check_eligibility_waiver_refused_for_field_role(app_data: AppData) -> None:
+    profile = E001_PROFILE.model_copy(update={"occupation": "נציג/ת מכירות שטח", "group": "ב"})
+    ctx = _ctx(app_data, ConversationState(profile=profile))
+    result = execute_tool("check_eligibility", {"choice": "waiver"}, ctx)
+    assert result.llm_view["eligible"] is False
+    assert "אין ויתור" in result.llm_view["reason"]  # type: ignore[arg-type]
+
+
+def test_check_eligibility_sets_blocked_evidence_on_mismatch(app_data: AppData) -> None:
+    profile = E001_PROFILE.model_copy(update={"group": "א"})  # table says ג for this occupation
+    ctx = _ctx(app_data, ConversationState(profile=profile))
+    execute_tool("check_eligibility", {"choice": "CAR-01"}, ctx)
+    assert ctx.blocked_evidence.get("profile_consistency") is True
+
+
+# ---------------------------------------------------------------------------
+# compare
+# ---------------------------------------------------------------------------
+
+
+def test_compare_reproduces_e001_reference_numbers(app_data: AppData) -> None:
+    ctx = _ctx(app_data, ConversationState(profile=E001_PROFILE, current=E001_CURRENT))
+    result = execute_tool("compare", {"choices": ["CAR-10"]}, ctx)
+    assert result.llm_view["todayNetDisplay"] == 11032
+    alt = result.llm_view["alternatives"][0]  # type: ignore[index]
+    assert alt["netDisplay"] == 11693
+    assert alt["diffDisplay"] == 661
+
+
+def test_compare_rejects_unknown_catalogue_car(app_data: AppData) -> None:
+    ctx = _ctx(app_data, ConversationState(profile=E001_PROFILE, current=E001_CURRENT))
+    result = execute_tool("compare", {"choices": ["CAR-99"]}, ctx)
+    assert result.llm_view["error"] == "UNKNOWN_CATALOGUE_CAR"
+
+
+# ---------------------------------------------------------------------------
+# ask_representative
+# ---------------------------------------------------------------------------
+
+
+def test_ask_representative_rejects_unblocked_participation(app_data: AppData) -> None:
+    ctx = _ctx(app_data, ConversationState(profile=E001_PROFILE, current=E001_CURRENT))
+    result = execute_tool(
+        "ask_representative",
+        {
+            "kind": "participation_amount",
+            "target": {"scenario": "today", "field": "participation"},
+        },
+        ctx,
+    )
+    assert result.llm_view["error"] == "NOT_BLOCKED"
+    assert ctx.pending_rep_questions == []
+
+
+def test_ask_representative_accepts_missing_today_participation(app_data: AppData) -> None:
+    current_without_participation = E001_CURRENT.model_copy(update={"participation": None})
+    ctx = _ctx(
+        app_data, ConversationState(profile=E001_PROFILE, current=current_without_participation)
+    )
+    result = execute_tool(
+        "ask_representative",
+        {
+            "kind": "participation_amount",
+            "target": {"scenario": "today", "field": "participation"},
+        },
+        ctx,
+    )
+    assert result.llm_view == {
+        "status": "created",
+        "kind": "participation_amount",
+        "blocking": True,
+    }
+    assert len(ctx.pending_rep_questions) == 1
+
+
+def test_ask_representative_rejects_vehicle_identification_without_evidence(
+    app_data: AppData,
+) -> None:
+    ctx = _ctx(app_data, ConversationState(profile=E001_PROFILE), employee_text="x")
+    result = execute_tool(
+        "ask_representative",
+        {"kind": "vehicle_identification", "target": {"scenario": "today", "field": "vehicle"}},
+        ctx,
+    )
+    assert result.llm_view["error"] == "NOT_BLOCKED"
+
+
+def test_ask_representative_requires_rep_contact_for_identifying_kinds(app_data: AppData) -> None:
+    ctx = _ctx(app_data, ConversationState(profile=E001_PROFILE))
+    ctx.blocked_evidence["vehicle_identification"] = True
+    result = execute_tool(
+        "ask_representative",
+        {"kind": "vehicle_identification", "target": {"scenario": "today", "field": "vehicle"}},
+        ctx,
+    )
+    assert result.llm_view["error"] == "MISSING_REP_CONTACT"
+
+
+def test_ask_representative_free_text_always_allowed(app_data: AppData) -> None:
+    ctx = _ctx(app_data, ConversationState())
+    result = execute_tool(
+        "ask_representative", {"kind": "free_text", "note": "שאלה כללית"}, ctx
+    )
+    assert result.llm_view == {"status": "created", "kind": "free_text", "blocking": False}
+    assert ctx.pending_rep_questions[0].kind == "free_text"
+    assert ctx.pending_rep_questions[0].target is None
+
+
+def test_execute_unknown_tool_returns_typed_error(app_data: AppData) -> None:
+    ctx = _ctx(app_data, ConversationState())
+    result = execute_tool("no_such_tool", {}, ctx)
+    assert result.llm_view["error"] == "UNKNOWN_TOOL"

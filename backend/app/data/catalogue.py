@@ -109,3 +109,26 @@ def load_catalogue(path: str | Path) -> list[CatalogueCar]:
             ) from exc
 
     return cars
+
+
+def filter_catalogue_by_group(
+    catalogue: list[CatalogueCar],
+    group_order: list[str],
+    *,
+    max_group: str | None,
+    include_family: bool,
+) -> list[CatalogueCar]:
+    """BR-02/04: only ``max_group`` or lower, plus the family-track cars when
+    the caller is in scope for them. Shared by the catalogue router and the
+    agent's ``list_catalogue`` tool, so the eligibility-adjacent filter rule
+    lives in exactly one place."""
+    if max_group is None:
+        return list(catalogue)
+    allowed_index = group_order.index(max_group) if max_group in group_order else -1
+
+    def _allowed(car: CatalogueCar) -> bool:
+        if car.is_family_car:
+            return include_family
+        return car.group in group_order and group_order.index(car.group) <= allowed_index
+
+    return [c for c in catalogue if _allowed(c)]

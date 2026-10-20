@@ -13,10 +13,12 @@ import pytest
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
+from app.app_data import AppData
 from app.config.loader import load_rules_config
 from app.config.rules_schema import RulesConfig
 from app.data.catalogue import CatalogueCar, load_catalogue
 from app.data.occupations import Occupation, load_occupations
+from app.data.startup_validation import run_startup_validation
 from app.data.vou_csv import VouCsvIndex, load_vou_csv
 from app.settings import settings
 from tests.integration.db_test_support import (
@@ -65,6 +67,26 @@ def catalogue() -> list[CatalogueCar]:
 @pytest.fixture(scope="session")
 def occupations() -> list[Occupation]:
     return load_occupations(settings.challenge_xlsx_path)
+
+
+@pytest.fixture
+def app_data(
+    rules_config: RulesConfig,
+    vou_index: VouCsvIndex,
+    catalogue: list[CatalogueCar],
+    occupations: list[Occupation],
+) -> AppData:
+    """The same startup-loaded shape every router sees (``app/main.py``),
+    built once per test from the session-scoped loaders above - used by the
+    agent-layer tests (no DB, no LLM) and by the continuation sweeper tests."""
+    warnings = run_startup_validation(catalogue, vou_index, rules_config)
+    return AppData(
+        rules=rules_config,
+        vou_index=vou_index,
+        catalogue=catalogue,
+        occupations=occupations,
+        warnings=warnings,
+    )
 
 
 @pytest.fixture(scope="session")

@@ -72,6 +72,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/conversations/{conversation_id}/messages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Post Message
+         * @description One employee turn (AGENT-01..11). PER-05 §5.5 step 1: the turn lease is
+         *     acquired before anything is stored, and released (fenced on the token)
+         *     before this request's single transaction commits - a lease lost to a
+         *     concurrent request rolls back everything this call did.
+         */
+        post: operations["post_message_api_conversations__conversation_id__messages_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/conversations/{conversation_id}/rep-contact": {
         parameters: {
             query?: never;
@@ -353,6 +376,8 @@ export interface components {
             alternativeResults: components["schemas"]["AlternativeResponse"][];
             /** Openquestions */
             openQuestions: components["schemas"]["RepQuestionSummary"][];
+            /** Messages */
+            messages?: components["schemas"]["MessageResponse"][];
         };
         /**
          * CurrentCatalogueCar
@@ -467,6 +492,31 @@ export interface components {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
         };
+        /**
+         * MessageResponse
+         * @description One row of the conversation transcript (AGENT-07, UIE-01). ``content``
+         *     is the same shape the agent persisted - a chat UI renders it by ``role``
+         *     (``user``/``assistant`` show ``content.text``; ``tool`` and ``event`` rows
+         *     are for debugging/audit, not meant to be shown verbatim to the employee).
+         */
+        MessageResponse: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Role */
+            role: string;
+            /** Content */
+            content: Record<string, never>;
+            /**
+             * Createdat
+             * Format: date-time
+             */
+            createdAt: string;
+            /** Continuationfor */
+            continuationFor?: string | null;
+        };
         /** MoneyValue */
         MoneyValue: {
             /** Value */
@@ -486,6 +536,11 @@ export interface components {
             waiverAllowed: boolean;
             /** Maintenanceamount */
             maintenanceAmount: number | null;
+        };
+        /** PostMessageRequest */
+        PostMessageRequest: {
+            /** Text */
+            text: string;
         };
         /** ProfileConsistencyResponse */
         ProfileConsistencyResponse: {
@@ -792,6 +847,41 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["CompareRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConversationResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_message_api_conversations__conversation_id__messages_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PostMessageRequest"];
             };
         };
         responses: {

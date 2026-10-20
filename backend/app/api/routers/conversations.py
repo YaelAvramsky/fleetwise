@@ -1,25 +1,30 @@
 """Conversation lifecycle (PER-01, API-01): create, read, correct profile
-data (UIE-05), replace alternatives (UIE-04), and store the rep contact
-(Q2). Every write recomputes the comparison deterministically - no LLM call
-exists yet (Phase 5).
+data (UIE-05), replace alternatives (UIE-04), store the rep contact (Q2),
+and run one agent turn (AGENT-01..11, Phase 5). Every write recomputes the
+comparison deterministically - the LLM (``POST .../messages``) never
+computes a number itself, it only calls tools that do (AGENT-04).
 """
 
 from __future__ import annotations
 
 import uuid
+from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends
 from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
+from app.agent.orchestrator import run_turn
 from app.api.compute import ComputeResult, compute
 from app.api.deps import get_app_data, get_db
-from app.api.errors import conflict, not_found, unprocessable
+from app.api.errors import ApiError, conflict, not_found, unprocessable
 from app.api.schemas import (
     AlternativeResponse,
     BreakdownResponse,
     CompareRequest,
     ConversationResponse,
+    MessageResponse,
+    PostMessageRequest,
     ProfileConsistencyResponse,
     ProfilePatchRequest,
     RepContactRequest,
@@ -31,10 +36,12 @@ from app.app_data import AppData
 from app.persistence.orm import Conversation
 from app.persistence.repositories import (
     ConversationRepository,
+    MessageRepository,
     NotFoundError,
     OptimisticLockError,
     RepQuestionRepository,
 )
+from app.settings import settings
 
 router = APIRouter(prefix="/api/conversations", tags=["conversations"])
 
@@ -54,8 +61,25 @@ def _derive_status(rep_questions: RepQuestionRepository, conversation_id: uuid.U
     return "waiting_for_rep" if rep_questions.count_open_blocking(conversation_id) > 0 else "active"
 
 
+def _is_busy(conversation: Conversation) -> bool:
+    """PER-05: true while a turn/continuation holds the lease, or a
+    continuation is still owed. The employee UI polls and disables the
+    message box while this is true (UIE-06)."""
+    if conversation.pending_continuation:
+        return True
+    if conversation.turn_lease_until is None:
+        return False
+    until = conversation.turn_lease_until
+    if until.tzinfo is None:
+        until = until.replace(tzinfo=UTC)
+    return until > datetime.now(UTC)
+
+
 def _build_response(
-    conversation: Conversation, app_data: AppData, rep_questions: RepQuestionRepository
+    conversation: Conversation,
+    app_data: AppData,
+    rep_questions: RepQuestionRepository,
+    messages: MessageRepository | None = None,
 ) -> ConversationResponse:
     state = _parse_state(conversation.state)
     result: ComputeResult = compute(state, app_data)
@@ -64,6 +88,7 @@ def _build_response(
         for q in rep_questions.list()
         if q.conversation_id == conversation.id and q.status == "open"
     ]
+    message_rows = messages.list_for_conversation(conversation.id) if messages is not None else []
 
     today = None
     if result.comparison is not None:
@@ -76,7 +101,7 @@ def _build_response(
         id=conversation.id,
         status=_derive_status(rep_questions, conversation.id),
         stateVersion=conversation.state_version,
-        busy=False,
+        busy=_is_busy(conversation),
         profile=state.profile,
         current=state.current,
         alternatives=state.alternatives,
@@ -108,6 +133,16 @@ def _build_response(
             )
             for q in open_questions
         ],
+        messages=[
+            MessageResponse(
+                id=m.id,
+                role=m.role,
+                content=m.content,
+                createdAt=m.created_at,
+                continuationFor=m.continuation_for,
+            )
+            for m in message_rows
+        ],
     )
 
 
@@ -118,7 +153,7 @@ def create_conversation(
     conversations = ConversationRepository(db)
     rep_questions = RepQuestionRepository(db)
     conversation = conversations.create()
-    return _build_response(conversation, app_data, rep_questions)
+    return _build_response(conversation, app_data, rep_questions, MessageRepository(db))
 
 
 @router.get("/{conversation_id}", response_model=ConversationResponse)
@@ -135,7 +170,7 @@ def get_conversation(
         raise not_found(
             "CONVERSATION_NOT_FOUND", "השיחה לא נמצאה", conversationId=str(conversation_id)
         ) from exc
-    return _build_response(conversation, app_data, rep_questions)
+    return _build_response(conversation, app_data, rep_questions, MessageRepository(db))
 
 
 def _merge_profile_patch(
@@ -191,7 +226,7 @@ def patch_profile(
         raise conflict(
             "STATE_VERSION_CONFLICT", "השיחה השתנתה על ידי בקשה אחרת - יש לטעון מחדש ולנסות שוב"
         ) from exc
-    return _build_response(conversation, app_data, rep_questions)
+    return _build_response(conversation, app_data, rep_questions, MessageRepository(db))
 
 
 @router.post("/{conversation_id}/compare", response_model=ConversationResponse)
@@ -230,7 +265,81 @@ def compare_alternatives(
         raise conflict(
             "STATE_VERSION_CONFLICT", "השיחה השתנתה על ידי בקשה אחרת - יש לטעון מחדש ולנסות שוב"
         ) from exc
-    return _build_response(conversation, app_data, rep_questions)
+    return _build_response(conversation, app_data, rep_questions, MessageRepository(db))
+
+
+@router.post("/{conversation_id}/messages", response_model=ConversationResponse)
+def post_message(
+    conversation_id: uuid.UUID,
+    body: PostMessageRequest,
+    db: Session = Depends(get_db),
+    app_data: AppData = Depends(get_app_data),
+) -> ConversationResponse:
+    """One employee turn (AGENT-01..11). PER-05 §5.5 step 1: the turn lease is
+    acquired before anything is stored, and released (fenced on the token)
+    before this request's single transaction commits - a lease lost to a
+    concurrent request rolls back everything this call did."""
+    conversations = ConversationRepository(db)
+    rep_questions = RepQuestionRepository(db)
+    messages = MessageRepository(db)
+    try:
+        conversations.require(conversation_id)
+    except NotFoundError as exc:
+        raise not_found(
+            "CONVERSATION_NOT_FOUND", "השיחה לא נמצאה", conversationId=str(conversation_id)
+        ) from exc
+
+    lease = conversations.acquire_turn_lease(conversation_id, settings.turn_lease_seconds)
+    db.commit()
+    if not lease.acquired:
+        raise ApiError(409, "CONVERSATION_BUSY", "רגע, אני עוד עונה - נסה/י שוב בעוד כמה שניות")
+
+    conversation = conversations.require(conversation_id)
+    current_state = _parse_state(conversation.state)
+    new_state, pending_questions = run_turn(
+        conversation_id,
+        body.text,
+        db=db,
+        app_data=app_data,
+        conversation_state=current_state,
+        rep_contact=conversation.rep_contact,
+    )
+
+    for q in pending_questions:
+        rep_questions.create(
+            conversation_id=conversation_id,
+            kind=str(q["kind"]),
+            target=q["target"],  # type: ignore[arg-type]
+            context=q["context"],  # type: ignore[arg-type]
+            question_text=str(q["question_text"]),
+        )
+
+    try:
+        conversation = conversations.save_state(
+            conversation_id,
+            expected_version=conversation.state_version,
+            new_state=new_state.model_dump(mode="json"),
+            new_status=_derive_status(rep_questions, conversation_id),
+        )
+    except OptimisticLockError as exc:
+        raise conflict(
+            "STATE_VERSION_CONFLICT", "השיחה השתנתה על ידי בקשה אחרת - יש לטעון מחדש ולנסות שוב"
+        ) from exc
+
+    released = conversations.release_turn_lease(conversation_id, lease.token)  # type: ignore[arg-type]
+    if not released:
+        # The lease expired and was reclaimed by another worker mid-turn -
+        # discard every write this request made (PER-05 step 4's fencing).
+        raise conflict(
+            "CONVERSATION_BUSY", "הטיפול בפנייה ארך זמן רב מהצפוי - נסה/י לשלוח את ההודעה שוב"
+        )
+
+    # save_state()'s own refresh predates this release, and Session.get()
+    # would just return that same (now stale) identity-mapped instance - an
+    # explicit refresh is required so the response's `busy` flag reflects
+    # the lease we just cleared.
+    db.refresh(conversation)
+    return _build_response(conversation, app_data, rep_questions, messages)
 
 
 @router.put("/{conversation_id}/rep-contact", status_code=204, response_model=None)

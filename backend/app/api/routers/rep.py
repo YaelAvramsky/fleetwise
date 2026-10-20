@@ -8,11 +8,12 @@ from __future__ import annotations
 
 import uuid
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, BackgroundTasks, Depends, Query
 from pydantic import BaseModel, ValidationError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
-from app.api.deps import get_app_data, get_db, require_rep_token
+from app.agent.continuation import attempt_continuation
+from app.api.deps import get_app_data, get_db, get_session_factory, require_rep_token
 from app.api.errors import conflict, not_found, unprocessable
 from app.api.routers.conversations import _derive_status, _parse_state
 from app.api.schemas import RepAnswerRequest, RepQuestionDetailResponse, RepQuestionSummary
@@ -57,6 +58,21 @@ _ANSWER_MODELS: dict[str, type[BaseModel]] = {
 }
 
 _IDENTIFYING_KINDS = ("profile_consistency", "vehicle_identification")
+
+
+def _run_continuation_in_background(
+    conversation_id: uuid.UUID,
+    question_id: uuid.UUID,
+    session_factory: sessionmaker[Session],
+    app_data: AppData,
+) -> None:
+    """Runs after the rep's HTTP response is sent, on its own session - the
+    request's own ``db`` session is closed by then (PER-05 §5.5 step 5)."""
+    session = session_factory()
+    try:
+        attempt_continuation(conversation_id, question_id, db=session, app_data=app_data)
+    finally:
+        session.close()
 
 
 def _summary(q: RepQuestion) -> RepQuestionSummary:
@@ -173,8 +189,10 @@ def _apply_resolved_to_state(
 def answer_question(
     question_id: uuid.UUID,
     body: RepAnswerRequest,
+    background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
     app_data: AppData = Depends(get_app_data),
+    session_factory: sessionmaker[Session] = Depends(get_session_factory),
     _rep: None = Depends(require_rep_token),
 ) -> RepQuestionDetailResponse:
     questions = RepQuestionRepository(db)
@@ -249,6 +267,20 @@ def answer_question(
             raise conflict(
                 "STATE_VERSION_CONFLICT", "השיחה השתנתה על ידי בקשה אחרת - יש לנסות שוב"
             ) from exc
+
+        # AGENT-07/PER-05 §5.5 steps 3-5: a structured (blocking) answer owes
+        # the employee exactly one follow-up message. `pending_continuation`
+        # is set here so the sweeper can still find this conversation even if
+        # the background task below never runs (process restart, etc.); the
+        # background task is the fast path, not the only path.
+        conversations.set_pending_continuation(question.conversation_id, pending=True)
+        background_tasks.add_task(
+            _run_continuation_in_background,
+            question.conversation_id,
+            question.id,
+            session_factory,
+            app_data,
+        )
 
     conversation_after = conversations.get(question.conversation_id)
     rep_contact = conversation_after.rep_contact if conversation_after is not None else None
