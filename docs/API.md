@@ -46,7 +46,7 @@ pure re-derivation from stored state. 200 or 404 `CONVERSATION_NOT_FOUND`.
   "id": "uuid",
   "status": "active" | "waiting_for_rep",       // derived fresh every read from open blocking rep questions (free_text never blocks)
   "stateVersion": 0,                              // optimistic-lock version (PER-05)
-  "busy": false,                                  // reserved for Phase 5's turn lease; always false until then
+  "busy": false,                                  // a turn/continuation holds the lease (PER-05)
   "profile": { "group": null, "occupation": null, "baseSalary": null, "commissions": null,
                "bonus": null, "pensionRatePercent": null, "studyFundRatePercent": null,
                "creditPoints": null, "childrenUpToMaxAge": null },
@@ -55,12 +55,20 @@ pure re-derivation from stored state. 200 or 404 `CONVERSATION_NOT_FOUND`.
   "missingFields": ["occupation", "currentSituation", ...],   // BR-12: what the employee/agent must still supply
   "profileConsistency": { "status": "consistent" | "missing" | "not_in_table" | "mismatch",
                            "tableGroup": "ג" | null },          // BR-13
-  "today": null,                                   // or { "netDisplay": 11032, "breakdown": { ... } } once computable
+  "groupBudget": 4500 | null,                      // the stated group's budget from rules.json (UIE-02 "cost vs. budget")
+  "familyTrackEligible": true | false | null,      // engine verdict on the children count; null until it is stated
+  "repContactRequired": false,                     // Q2: true once the agent could not escalate without an employee number, until one is stored
+  "today": null,                                   // or { "netDisplay", "breakdown", "facts" } once computable
   "alternativeResults": [],                        // one entry per requested alternative, see below
-  "openQuestions": [ { "id": "uuid", "kind": "...", "questionText": "...", "status": "open", "createdAt": "..." } ],
+  "openQuestions": [ { "id": "uuid", "kind": "...", "questionText": "...", "status": "open",
+                       "createdAt": "...", "scenario": "today" | "alt:CAR-10" | null } ],
   "messages": []                                   // the full transcript (Phase 5), see "Messages" below
 }
 ```
+
+`repContactRequired` reveals only *whether* the employee number is needed, never the number.
+`openQuestions[].scenario` is the question's target scenario, so the UI can mark which column is
+waiting on the representative (`null` for `free_text`).
 
 `busy` is true while a turn or continuation holds the lease, or a continuation is still owed
 (PER-05) — the employee UI polls and disables the message box while this is true (UIE-06).
@@ -79,19 +87,50 @@ such row per question even under a retry race (PER-05).
 `gross, valueOfUse, maintenance, electricGross, taxable, taxRaw, credits, incomeTax,
 nationalInsurance, health, pension, studyFund, participation, familyShare, net`.
 
+`today.facts` and `alternativeResults[].facts` (UIE-02, `ScenarioFactsResponse`) describe what the
+scenario *is*, independent of whether a net is shown — all whole-shekel display integers taken from
+the catalogue, the CSV row, the occupation table or the stored state, never computed in the UI:
+
+```jsonc
+{ "kind": "car" | "waiver" | "no_car",
+  "label": "ATTO 3 (2025)",
+  "monthlyCost": 4100 | null,          // catalogue company cost; null for a waiver or a non-catalogue car
+  "valueOfUse": 3130,                  // 0 for a waiver / no car
+  "maintenance": 0,                    // the waiver maintenance amount
+  "participation": 300,
+  "participationSource": "employee" | "catalogue_default" | "rep_answer" | null,
+  "isFamilyCar": false,
+  "isElectric": true }                 // drive code in rules.electric.eligibleDriveCodes
+```
+
 `alternativeResults[]` entries:
 
 ```jsonc
 {
   "choice": "CAR-10",
-  "label": "ATTO 3 (2025)" | null,          // null only when the choice itself is unresolved (should not happen once compare() succeeded)
-  "eligible": true | false | null,           // null only while required profile fields are still missing
+  "label": "ATTO 3 (2025)" | null,          // null only for a waiver whose occupation is not in the table
+  "status": "ok" | "ineligible" | "missing" | "pending_rep",
+  "eligible": true | false | null,           // null while a BR-13 group/occupation conflict is unresolved
   "reason": "הרכב מהקבוצה שלך או נמוכה ממנה",
-  "netDisplay": 11693 | null,                 // null when ineligible (BR-12: never a number for a choice the employee cannot make)
+  "netDisplay": 11693 | null,                 // null unless status is "ok"
   "diffDisplay": 661 | null,
-  "explanation": "שווי שימוש 4,070 → 3,130 ₪ · +250 ₪ נטו החזר חשמל (מגולם)" | null
+  "explanation": "שווי שימוש 4,070 → 3,130 ₪ · +250 ₪ נטו החזר חשמל (מגולם)" | null,
+  "facts": { ... } | null,                    // see above; null only together with label: null
+  "breakdown": { ... } | null                 // CALC-12 breakdown, same shape as today.breakdown; only when status is "ok"
 }
 ```
+
+`status` meanings — in every state except `ok`, no net, diff, explanation or breakdown is returned:
+
+| status | When |
+|---|---|
+| `ok` | Eligible and computed |
+| `ineligible` | The engine refused it (BR-02/04/08); `reason` says why |
+| `missing` | A BR-13 group/occupation conflict the employee has not yet confirmed or corrected — no verdict at all (`eligible: null`) |
+| `pending_rep` | An open blocking rep question targets it: a disputed participation (BR-11, the question's target is `alt:<choice>`), or a BR-13 conflict already escalated as `profile_consistency` |
+
+A refused waiver for a car-mandatory occupation is labelled `"ויתור על הרכב"` — DATA-08's "no
+maintenance amount" means *not applicable*, never "₪0".
 
 #### Current situation shapes
 
@@ -99,10 +138,12 @@ One of, discriminated by `kind`:
 
 | kind | Fields | Meaning |
 |---|---|---|
-| `catalogueCar` | `carId`, `confirmedRegYear`, `participation?` | DATA-11 step 1: a catalogue pick, accepted only if `confirmedRegYear` matches the catalogue row |
-| `resolvedVehicle` | `regYear`, `vehicleTypeCode`, `manufacturerCode`, `modelCode`, `participation?` | A non-catalogue car already identity-resolved to one CSV row via `/api/vehicles/search` |
+| `catalogue_car` | `carId`, `confirmedRegYear`, `participation?` | DATA-11 step 1: a catalogue pick, accepted only if `confirmedRegYear` matches the catalogue row |
+| `resolved_vehicle` | `regYear`, `vehicleTypeCode`, `manufacturerCode`, `modelCode`, `participation?`, `equivalentKeys?` | A non-catalogue car resolved via `/api/vehicles/search`. The key fields name the CSV row the calculation reads; `equivalentKeys` (default `[]`) lists the other rows of an `equivalent_candidates` result (Q5(i)), so the "several matching vehicles" uncertainty is stored, not collapsed. Every listed key must exist in the CSV (422 `VEHICLE_NOT_FOUND`) and agree with the main key on value of use and drive code (422 `EQUIVALENT_KEYS_DIFFER`) |
 | `waiver` | `maintenance` | A stated car-waiver maintenance amount (today only; an alternative waiver always uses the occupation table amount, BR-09) |
-| `noCar` | — | No company car and no waiver |
+| `no_car` | — | No company car and no waiver |
+
+The `kind` values are snake_case on the wire; only field names are camelCase.
 
 `participation` omitted/`null` on a car means "not yet stated" — surfaces as `currentParticipation`
 in `missingFields` and blocks `today` from being computed.
@@ -251,10 +292,18 @@ question does not exist.
 DB is down — `dbReachable: false` is a normal response, not a 503, so a monitoring probe gets a
 clean signal either way.
 
-## What is deliberately not here yet (Phase 6+)
+## Frontend client
 
-- The employee and representative UI screens (Phases 6-7) — this phase only adds the HTTP/agent
-  layer they will call.
+`frontend/src/api/client.ts` is the thin typed fetch client over these endpoints (types from
+`types.generated.ts`); it maps the error envelope to an `ApiError` carrying `status`/`code`. In
+development, Vite proxies `/api` to the backend (`VITE_API_PROXY_TARGET`, default
+`http://127.0.0.1:8000`), so the client uses relative URLs; set `VITE_API_BASE_URL` to call a
+backend on another origin instead (it must then be listed in `CORS_ORIGINS`).
+
+## What is deliberately not here yet (Phase 7+)
+
+- The representative UI screen (Phase 7). The employee screen (Phase 6) is built on the endpoints
+  above.
 - An endpoint to *create* a rep question directly — `ask_representative` is a tool the agent calls
   internally, gated on a deterministically-detected blocked state, not a public HTTP action in its
   own right.

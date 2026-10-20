@@ -200,7 +200,10 @@ def test_profile_consistency_mismatch_blocks_alternatives_but_shows_today(
     assert body["profileConsistency"]["tableGroup"] == "ג"
     assert body["today"] is not None
     alt = body["alternativeResults"][0]
-    assert alt["eligible"] is False
+    # No verdict at all (not "ineligible") until the employee confirms or the rep answers.
+    assert alt["eligible"] is None
+    assert alt["status"] == "missing"
+    assert alt["netDisplay"] is None
 
 
 def test_rep_contact_is_write_only_and_never_echoed(client: TestClient) -> None:

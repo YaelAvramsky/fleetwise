@@ -857,6 +857,16 @@
             ],
             "title": "Label"
           },
+          "status": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "ineligible",
+              "missing",
+              "pending_rep"
+            ],
+            "title": "Status"
+          },
           "eligible": {
             "anyOf": [
               {
@@ -911,17 +921,40 @@
               }
             ],
             "title": "Explanation"
+          },
+          "facts": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ScenarioFactsResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "breakdown": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BreakdownResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
         "required": [
           "choice",
           "label",
+          "status",
           "eligible",
           "reason",
           "netDisplay",
           "diffDisplay",
-          "explanation"
+          "explanation",
+          "facts",
+          "breakdown"
         ],
         "title": "AlternativeResponse"
       },
@@ -1151,6 +1184,32 @@
           "profileConsistency": {
             "$ref": "#/components/schemas/ProfileConsistencyResponse"
           },
+          "groupBudget": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Groupbudget"
+          },
+          "familyTrackEligible": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Familytrackeligible"
+          },
+          "repContactRequired": {
+            "type": "boolean",
+            "title": "Repcontactrequired"
+          },
           "today": {
             "anyOf": [
               {
@@ -1194,6 +1253,9 @@
           "alternatives",
           "missingFields",
           "profileConsistency",
+          "groupBudget",
+          "familyTrackEligible",
+          "repContactRequired",
           "today",
           "alternativeResults",
           "openQuestions"
@@ -1331,6 +1393,13 @@
               }
             ],
             "title": "Participation"
+          },
+          "equivalentKeys": {
+            "items": {
+              "$ref": "#/components/schemas/VehicleKey"
+            },
+            "type": "array",
+            "title": "Equivalentkeys"
           }
         },
         "additionalProperties": false,
@@ -1342,7 +1411,7 @@
           "modelCode"
         ],
         "title": "CurrentResolvedVehicle",
-        "description": "A non-catalogue current car, already identity-resolved to one CSV row\n(DATA-11 step 4) by a prior ``/api/vehicles/search`` + narrowing pass."
+        "description": "A non-catalogue current car, resolved by a prior ``/api/vehicles/search``\n+ narrowing pass (DATA-11 step 4). The key fields name the CSV row the\ncalculation reads. ``equivalent_keys`` is non-empty only for a\ncalculation-resolved car (Q5(i)): the other CSV rows that remained, all\nagreeing on value of use and drive code - stored so the identity\nuncertainty stays visible instead of being collapsed into one key."
       },
       "CurrentResolvedVehicle-Output": {
         "properties": {
@@ -1378,6 +1447,13 @@
               }
             ],
             "title": "Participation"
+          },
+          "equivalentKeys": {
+            "items": {
+              "$ref": "#/components/schemas/VehicleKey"
+            },
+            "type": "array",
+            "title": "Equivalentkeys"
           }
         },
         "additionalProperties": false,
@@ -1389,7 +1465,7 @@
           "modelCode"
         ],
         "title": "CurrentResolvedVehicle",
-        "description": "A non-catalogue current car, already identity-resolved to one CSV row\n(DATA-11 step 4) by a prior ``/api/vehicles/search`` + narrowing pass."
+        "description": "A non-catalogue current car, resolved by a prior ``/api/vehicles/search``\n+ narrowing pass (DATA-11 step 4). The key fields name the CSV row the\ncalculation reads. ``equivalent_keys`` is non-empty only for a\ncalculation-resolved car (Q5(i)): the other CSV rows that remained, all\nagreeing on value of use and drive code - stored so the identity\nuncertainty stays visible instead of being collapsed into one key."
       },
       "CurrentWaiver-Input": {
         "properties": {
@@ -2043,6 +2119,17 @@
             "type": "string",
             "format": "date-time",
             "title": "Createdat"
+          },
+          "scenario": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scenario"
           }
         },
         "type": "object",
@@ -2055,6 +2142,84 @@
         ],
         "title": "RepQuestionSummary"
       },
+      "ScenarioFactsResponse": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "car",
+              "waiver",
+              "no_car"
+            ],
+            "title": "Kind"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "monthlyCost": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Monthlycost"
+          },
+          "valueOfUse": {
+            "type": "integer",
+            "title": "Valueofuse"
+          },
+          "maintenance": {
+            "type": "integer",
+            "title": "Maintenance"
+          },
+          "participation": {
+            "type": "integer",
+            "title": "Participation"
+          },
+          "participationSource": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "employee",
+                  "catalogue_default",
+                  "rep_answer"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Participationsource"
+          },
+          "isFamilyCar": {
+            "type": "boolean",
+            "title": "Isfamilycar"
+          },
+          "isElectric": {
+            "type": "boolean",
+            "title": "Iselectric"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "label",
+          "monthlyCost",
+          "valueOfUse",
+          "maintenance",
+          "participation",
+          "participationSource",
+          "isFamilyCar",
+          "isElectric"
+        ],
+        "title": "ScenarioFactsResponse",
+        "description": "UIE-02: what a scenario is (cost, participation and its source, value\nof use, maintenance), shown even when its net is withheld."
+      },
       "TodayResponse": {
         "properties": {
           "netDisplay": {
@@ -2063,12 +2228,16 @@
           },
           "breakdown": {
             "$ref": "#/components/schemas/BreakdownResponse"
+          },
+          "facts": {
+            "$ref": "#/components/schemas/ScenarioFactsResponse"
           }
         },
         "type": "object",
         "required": [
           "netDisplay",
-          "breakdown"
+          "breakdown",
+          "facts"
         ],
         "title": "TodayResponse"
       },
@@ -2104,6 +2273,35 @@
           "type"
         ],
         "title": "ValidationError"
+      },
+      "VehicleKey": {
+        "properties": {
+          "regYear": {
+            "type": "string",
+            "title": "Regyear"
+          },
+          "vehicleTypeCode": {
+            "type": "string",
+            "title": "Vehicletypecode"
+          },
+          "manufacturerCode": {
+            "type": "string",
+            "title": "Manufacturercode"
+          },
+          "modelCode": {
+            "type": "string",
+            "title": "Modelcode"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "regYear",
+          "vehicleTypeCode",
+          "manufacturerCode",
+          "modelCode"
+        ],
+        "title": "VehicleKey"
       },
       "VehicleRowResponse": {
         "properties": {

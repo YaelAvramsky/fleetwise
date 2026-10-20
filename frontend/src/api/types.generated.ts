@@ -286,6 +286,11 @@ export interface components {
             choice: string;
             /** Label */
             label: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "ok" | "ineligible" | "missing" | "pending_rep";
             /** Eligible */
             eligible: boolean | null;
             /** Reason */
@@ -296,6 +301,8 @@ export interface components {
             diffDisplay: number | null;
             /** Explanation */
             explanation: string | null;
+            facts: components["schemas"]["ScenarioFactsResponse"] | null;
+            breakdown: components["schemas"]["BreakdownResponse"] | null;
         };
         /** BreakdownResponse */
         BreakdownResponse: {
@@ -371,6 +378,12 @@ export interface components {
             /** Missingfields */
             missingFields: string[];
             profileConsistency: components["schemas"]["ProfileConsistencyResponse"];
+            /** Groupbudget */
+            groupBudget: number | null;
+            /** Familytrackeligible */
+            familyTrackEligible: boolean | null;
+            /** Repcontactrequired */
+            repContactRequired: boolean;
             today: components["schemas"]["TodayResponse"] | null;
             /** Alternativeresults */
             alternativeResults: components["schemas"]["AlternativeResponse"][];
@@ -425,8 +438,12 @@ export interface components {
         };
         /**
          * CurrentResolvedVehicle
-         * @description A non-catalogue current car, already identity-resolved to one CSV row
-         *     (DATA-11 step 4) by a prior ``/api/vehicles/search`` + narrowing pass.
+         * @description A non-catalogue current car, resolved by a prior ``/api/vehicles/search``
+         *     + narrowing pass (DATA-11 step 4). The key fields name the CSV row the
+         *     calculation reads. ``equivalent_keys`` is non-empty only for a
+         *     calculation-resolved car (Q5(i)): the other CSV rows that remained, all
+         *     agreeing on value of use and drive code - stored so the identity
+         *     uncertainty stays visible instead of being collapsed into one key.
          */
         "CurrentResolvedVehicle-Input": {
             /**
@@ -444,11 +461,17 @@ export interface components {
             modelCode: string;
             /** Participation */
             participation?: number | string | null;
+            /** Equivalentkeys */
+            equivalentKeys?: components["schemas"]["VehicleKey"][];
         };
         /**
          * CurrentResolvedVehicle
-         * @description A non-catalogue current car, already identity-resolved to one CSV row
-         *     (DATA-11 step 4) by a prior ``/api/vehicles/search`` + narrowing pass.
+         * @description A non-catalogue current car, resolved by a prior ``/api/vehicles/search``
+         *     + narrowing pass (DATA-11 step 4). The key fields name the CSV row the
+         *     calculation reads. ``equivalent_keys`` is non-empty only for a
+         *     calculation-resolved car (Q5(i)): the other CSV rows that remained, all
+         *     agreeing on value of use and drive code - stored so the identity
+         *     uncertainty stays visible instead of being collapsed into one key.
          */
         "CurrentResolvedVehicle-Output": {
             /**
@@ -466,6 +489,8 @@ export interface components {
             modelCode: string;
             /** Participation */
             participation?: string | null;
+            /** Equivalentkeys */
+            equivalentKeys?: components["schemas"]["VehicleKey"][];
         };
         /** CurrentWaiver */
         "CurrentWaiver-Input": {
@@ -689,12 +714,43 @@ export interface components {
              * Format: date-time
              */
             createdAt: string;
+            /** Scenario */
+            scenario?: string | null;
+        };
+        /**
+         * ScenarioFactsResponse
+         * @description UIE-02: what a scenario is (cost, participation and its source, value
+         *     of use, maintenance), shown even when its net is withheld.
+         */
+        ScenarioFactsResponse: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "car" | "waiver" | "no_car";
+            /** Label */
+            label: string;
+            /** Monthlycost */
+            monthlyCost: number | null;
+            /** Valueofuse */
+            valueOfUse: number;
+            /** Maintenance */
+            maintenance: number;
+            /** Participation */
+            participation: number;
+            /** Participationsource */
+            participationSource: ("employee" | "catalogue_default" | "rep_answer") | null;
+            /** Isfamilycar */
+            isFamilyCar: boolean;
+            /** Iselectric */
+            isElectric: boolean;
         };
         /** TodayResponse */
         TodayResponse: {
             /** Netdisplay */
             netDisplay: number;
             breakdown: components["schemas"]["BreakdownResponse"];
+            facts: components["schemas"]["ScenarioFactsResponse"];
         };
         /** ValidationError */
         ValidationError: {
@@ -704,6 +760,17 @@ export interface components {
             msg: string;
             /** Error Type */
             type: string;
+        };
+        /** VehicleKey */
+        VehicleKey: {
+            /** Regyear */
+            regYear: string;
+            /** Vehicletypecode */
+            vehicleTypeCode: string;
+            /** Manufacturercode */
+            manufacturerCode: string;
+            /** Modelcode */
+            modelCode: string;
         };
         /** VehicleRowResponse */
         VehicleRowResponse: {

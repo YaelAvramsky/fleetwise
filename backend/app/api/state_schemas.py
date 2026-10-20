@@ -57,9 +57,22 @@ class CurrentCatalogueCar(BaseModel):
     participation: Decimal | None = Field(default=None, ge=0)
 
 
+class VehicleKey(BaseModel):
+    model_config = _STATE_MODEL_CONFIG
+
+    reg_year: str
+    vehicle_type_code: str
+    manufacturer_code: str
+    model_code: str
+
+
 class CurrentResolvedVehicle(BaseModel):
-    """A non-catalogue current car, already identity-resolved to one CSV row
-    (DATA-11 step 4) by a prior ``/api/vehicles/search`` + narrowing pass."""
+    """A non-catalogue current car, resolved by a prior ``/api/vehicles/search``
+    + narrowing pass (DATA-11 step 4). The key fields name the CSV row the
+    calculation reads. ``equivalent_keys`` is non-empty only for a
+    calculation-resolved car (Q5(i)): the other CSV rows that remained, all
+    agreeing on value of use and drive code - stored so the identity
+    uncertainty stays visible instead of being collapsed into one key."""
 
     model_config = _STATE_MODEL_CONFIG
 
@@ -69,6 +82,7 @@ class CurrentResolvedVehicle(BaseModel):
     manufacturer_code: str
     model_code: str
     participation: Decimal | None = Field(default=None, ge=0)
+    equivalent_keys: list[VehicleKey] = Field(default_factory=list)
 
 
 class CurrentWaiver(BaseModel):
