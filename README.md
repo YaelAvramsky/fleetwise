@@ -2,16 +2,13 @@
 
 A Hebrew (RTL) chatbot that tells an employee what happens to their net salary if they switch car, go electric, take the large-family track, or give up the car. See [SPEC.md](SPEC.md) for the full requirements and [PLAN.md](PLAN.md) for the phased implementation plan this repository follows.
 
-**Status:** Phase 5 (Agent and tools) — on top of persistence/REST (Phase 4),
-the deterministic engine (Phase 3) and the data loaders (Phase 2), a Hebrew
-conversational agent now runs `POST /api/conversations/{id}/messages`: it
-collects only missing profile/car data, calls typed tools that delegate to
-the engine for every number and every eligibility verdict, and escalates to
-the representative only when the deterministic layer itself reports a
-blocked state (a missing/disputed participation, a failed vehicle
-resolution, or a kept group/occupation mismatch). `LLM_PROVIDER=scripted`
-(the default) drives the whole suite with no network call; `anthropic` is the
-live option. The employee/representative UI screens are Phases 6-7.
+**Status:** Phase 6 (Employee screen) — the Hebrew RTL employee web screen now runs on top of
+the agent (Phase 5), persistence/REST (Phase 4), the deterministic engine (Phase 3) and the data
+loaders (Phase 2): a chat with the advisor, an editable profile, a current-car picker (catalogue
+first, then the Tax Authority CSV with narrowing), an alternative picker, and a comparison table
+showing every field SPEC asks for — all values rendered from the backend engine, none computed in
+the browser. `LLM_PROVIDER=scripted` (the default) drives the whole suite with no network call;
+`anthropic` is the live option. The representative screen is Phase 7.
 
 ## Stack
 
@@ -51,12 +48,33 @@ npm --prefix frontend run dev
 ```
 
 - Backend: http://localhost:8000/api/health
-- Frontend: http://localhost:5173
+- Frontend (employee screen): http://localhost:5173
+
+Run `alembic upgrade head` once first (see "Database and migrations"). The Vite dev server proxies
+`/api` to the backend (`VITE_API_PROXY_TARGET`, default `http://127.0.0.1:8000`). Use the
+documented command as-is: in PowerShell, `npm --prefix frontend run dev -- --port N` is passed to
+Vite as a project-root argument, not a port, and serves 404s.
+
+### Using the employee screen
+
+Opening http://localhost:5173 creates a conversation and puts its ID in the URL (`?c=<uuid>`), so a
+refresh, or reopening that URL, restores the same conversation from PostgreSQL. With the default
+`LLM_PROVIDER=scripted`, these messages reproduce reference employee E-001 (Noa Levi) in chat:
+
+1. `קבוצה ג, מנהל/ת מוצר, בסיס 18500, עמלות 0, בונוס 0, פנסיה 6%, קרן השתלמות 2.5%, 2.75 נקודות זיכוי, 2 ילדים`
+2. `היום יש לי COROLLA CROSS, שנת 2025, השתתפות 300`
+3. `אני רוצה לעבור ל-ATTO 3`
+
+The table then shows 11,032 ₪ → 11,693 ₪ (+661 ₪). Everything can also be entered or corrected
+without the chat: "הנתונים שלך" (profile), "המצב היום" (current car — catalogue, Tax Authority
+search with narrowing, waiver, or no car) and "חלופות להשוואה" (alternatives) all call the
+deterministic endpoints directly, with no LLM involved. The scripted provider only understands
+fixed phrasings like these; free-form Hebrew needs `LLM_PROVIDER=anthropic`.
 
 ## Verifying (the gate command)
 
 ```powershell
-powershell -NoProfile -File scripts\check.ps1 -Phase 5
+powershell -NoProfile -File scripts\check.ps1 -Phase 6
 ```
 
 `check.ps1 -Phase N` runs every check introduced at phase ≤ N, in order, and stops at the first failure. It is the single command that must exit 0 before a phase is considered complete (see `PLAN.md` §14). From `-Phase 4` on, it starts `docker compose up -d db` itself and waits for it to report healthy before running the test suite, so you do not need to start it by hand first (it is still fine to leave it running from the Setup step above).
@@ -70,6 +88,8 @@ Phase 3 adds: the full unit-test suite for the pure calculation engine in `app/d
 Phase 4 adds: Alembic migrations (`backend/alembic/`) against a dedicated `fleetwise_test` database created on demand; API tests for every endpoint in `docs/API.md`, including every documented 401/404/409/422 path; the PER-05 concurrency tests (a turn-lease claim race, a stale-token release, a duplicate `continuation_for`, and two simultaneous rep answers, each run across genuinely separate DB connections); and an OpenAPI export (`python -m app.export_openapi`) plus `npm run gen:api`, diffed against the committed `docs/openapi.json` / `frontend/src/api/types.generated.ts`. Tests that need Postgres are marked `postgres` and skip themselves with a clear message (instead of failing) if `docker compose up -d db` has not been run — so `-Phase 1..3` stay green on a machine without Docker running, while `-Phase 4+` starts the DB itself and runs them for real.
 
 Phase 5 adds: unit tests for every agent tool (`app/agent/tools.py`) against the real data files, the output guard (`app/agent/guard.py` — ungrounded numbers and eligibility-verdict phrasing are both rejected) and the message redactor (`app/agent/redaction.py`); scripted end-to-end conversations for all 6 §10 reference employees plus a field-role waiver refusal and an "estimate it for me" refusal, driven through `POST /messages` with no network call (`LLM_PROVIDER=scripted`); a `CONVERSATION_BUSY` (409) test for the turn lease; and an escalation → representative-answer → exactly-one-follow-up test, including the in-process sweeper picking up a continuation a background task never ran (`tests/integration/test_continuation_sweeper.py`, `postgres`-marked).
+
+Phase 6 adds: Vitest + React Testing Library tests for the employee screen — the comparison table for all 6 reference employees (every UIE-02 field: eligibility and reason, cost vs. budget, participation and its source, value of use, electric bonus or maintenance, family share, net, diff, and the two-line explanation), X15 (an electric car today keeps its own bonus: +229), ineligible, refused-waiver, pending-rep and missing-data states, the current-car picker (a catalogue pick, an ambiguous CSV search that saves nothing, an `equivalent_candidates` result saved with every key), the alternative picker, the profile card, chat rendering/busy handling/privacy notice, conversation-ID-in-URL refresh survival, polling, and the employee-number field. The table tests render `frontend/src/test/fixtures/conversations.generated.json`, which is **real API output**: `backend/tests/api/test_ui_fixtures.py` rebuilds every case through the REST API and fails if the committed file differs (regenerate after an intended contract change with `$env:UPDATE_UI_FIXTURES="1"` before running that test, then commit the file). Backend contract tests for the new comparison fields are in `backend/tests/api/test_comparison_contract.py`. The gate also runs `npm run build` (production build).
 
 ## Configuration
 
@@ -98,7 +118,8 @@ Schema migrations live in `backend/alembic/` (one initial migration, `f7d8ae19e8
 
 ```powershell
 cd backend
-..\.venv\Scripts\python.exe -m alembic upgrade head
+.\.venv\Scripts\python.exe -m alembic upgrade head
+cd ..
 ```
 
 The app itself never auto-creates tables; `alembic upgrade head` is a required one-time step against `DATABASE_URL` before `uvicorn` can serve any endpoint under `/api/conversations` or `/api/rep`. Tests use a second, separate database (`TEST_DATABASE_URL`, default `fleetwise_test` on the same server) that they create and migrate automatically.

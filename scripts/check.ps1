@@ -65,6 +65,7 @@ $steps = @(
     @{ Name = "frontend typecheck"; Phase = 1; Cmd = { npm --prefix $frontendDir run typecheck } }
     @{ Name = "frontend lint"; Phase = 1; Cmd = { npm --prefix $frontendDir run lint } }
     @{ Name = "frontend test (Vitest)"; Phase = 1; Cmd = { npm --prefix $frontendDir test } }
+    @{ Name = "frontend production build (Phase 6 gate)"; Phase = 6; Cmd = { npm --prefix $frontendDir run build } }
     @{ Name = "OpenAPI export + gen:api no-diff (Phase 4 gate)"; Phase = 4; Cmd = {
         # API-01: docs/openapi.json and frontend/src/api/types.generated.ts are
         # committed files, regenerated here and compared against the committed

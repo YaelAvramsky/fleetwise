@@ -12,12 +12,14 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.api.compute import ScenarioFacts
 from app.api.state_schemas import (
     AlternativeChoice,
     CurrentSituation,
     ProfileState,
 )
 from app.domain.models import NetBreakdown
+from app.domain.money import to_display
 
 
 class MoneyValue(BaseModel):
@@ -69,19 +71,52 @@ class BreakdownResponse(BaseModel):
         )
 
 
+class ScenarioFactsResponse(BaseModel):
+    """UIE-02: what a scenario is (cost, participation and its source, value
+    of use, maintenance), shown even when its net is withheld."""
+
+    kind: Literal["car", "waiver", "no_car"]
+    label: str
+    monthlyCost: int | None
+    valueOfUse: int
+    maintenance: int
+    participation: int
+    participationSource: Literal["employee", "catalogue_default", "rep_answer"] | None
+    isFamilyCar: bool
+    isElectric: bool
+
+    @classmethod
+    def of(cls, facts: ScenarioFacts) -> ScenarioFactsResponse:
+        return cls(
+            kind=facts.kind,
+            label=facts.label,
+            monthlyCost=to_display(facts.monthly_cost) if facts.monthly_cost is not None else None,
+            valueOfUse=to_display(facts.value_of_use),
+            maintenance=to_display(facts.maintenance),
+            participation=to_display(facts.participation),
+            participationSource=facts.participation_source,  # type: ignore[arg-type]
+            isFamilyCar=facts.is_family_car,
+            isElectric=facts.is_electric,
+        )
+
+
 class TodayResponse(BaseModel):
     netDisplay: int
     breakdown: BreakdownResponse
+    facts: ScenarioFactsResponse
 
 
 class AlternativeResponse(BaseModel):
     choice: str
     label: str | None
+    status: Literal["ok", "ineligible", "missing", "pending_rep"]
     eligible: bool | None
     reason: str | None
     netDisplay: int | None
     diffDisplay: int | None
     explanation: str | None
+    facts: ScenarioFactsResponse | None
+    breakdown: BreakdownResponse | None
 
 
 class ProfileConsistencyResponse(BaseModel):
@@ -95,6 +130,9 @@ class RepQuestionSummary(BaseModel):
     questionText: str
     status: str
     createdAt: datetime
+    # The target scenario ("today" / "alt:CAR-10"), so the UI can mark which
+    # comparison column is waiting on the rep; null for free_text.
+    scenario: str | None = None
 
 
 class MessageResponse(BaseModel):
@@ -120,6 +158,11 @@ class ConversationResponse(BaseModel):
     alternatives: list[AlternativeChoice]
     missingFields: list[str]
     profileConsistency: ProfileConsistencyResponse
+    groupBudget: int | None
+    familyTrackEligible: bool | None
+    # Q2: true only after the agent could not escalate for lack of an employee
+    # number and none has been stored since. The number itself is never returned.
+    repContactRequired: bool
     today: TodayResponse | None
     alternativeResults: list[AlternativeResponse]
     openQuestions: list[RepQuestionSummary]

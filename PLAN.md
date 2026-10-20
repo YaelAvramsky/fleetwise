@@ -611,6 +611,13 @@ Deliverable: `PLAN.md`. Gate met: Q1–Q5 are answered (§6.3) and the 2026-10-2
   - The employee-number field (Q2) appears only on `missing(rep_contact)` and is never echoed into the chat.
 - **Acceptance:** `scripts\check.ps1 -Phase 6` exits 0 (Vitest, typecheck, lint). Extra evidence, not the gate: a manual walk-through of E-001 in the browser matches §10.
 - **Covers:** UIE-01..08, DATA-11 (UI), SEC-08 (UI), PER-05 (UI).
+- **Implementation notes (2026-10-20), deviations from the task list above:**
+  - *Backend contract extension (additive, no engine change).* The Phase 4 `alternativeResults` lacked UIE-02's cost vs. budget, participation and its source, value of use and the electric/maintenance amounts, so the UI could only show them by computing them itself (forbidden by §5.2). Each scenario now carries `facts`, a `status` (§3.2 BR-11/BR-13 states) and its `breakdown`; the conversation carries `groupBudget`, `familyTrackEligible` and `repContactRequired`; open questions carry their target `scenario`. Documented in `docs/API.md`.
+  - *BR-11 gap partly closed.* An alternative targeted by an open participation question is now `pending_rep` with no net in the REST response (Phase 5 had documented this as a gap). The agent's own `compare` tool view is unchanged.
+  - *BR-13 stricter.* An unconfirmed group/occupation conflict now returns `eligible: null` (no verdict) instead of `false`; one Phase 4 test assertion was updated accordingly.
+  - *Q5(i) storage.* `resolved_vehicle` gained `equivalentKeys`, so an `equivalent_candidates` current car keeps all its keys (validated: same value of use and drive code) instead of being collapsed to one.
+  - *UI fixtures are generated.* `backend/tests/api/test_ui_fixtures.py` builds the component-test fixtures through the real API and fails on drift, rather than hand-written JSON.
+  - *Gate.* `check.ps1 -Phase 6` adds `npm run build`.
 
 ### Phase 7: Representative screen and continuity
 - **Goal:** the rep answers in the UI and the employee's view resumes, including after a refresh.

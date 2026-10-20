@@ -29,11 +29,12 @@ from app.api.schemas import (
     ProfilePatchRequest,
     RepContactRequest,
     RepQuestionSummary,
+    ScenarioFactsResponse,
     TodayResponse,
 )
 from app.api.state_schemas import ConversationState
 from app.app_data import AppData
-from app.persistence.orm import Conversation
+from app.persistence.orm import Conversation, Message, RepQuestion
 from app.persistence.repositories import (
     ConversationRepository,
     MessageRepository,
@@ -75,6 +76,26 @@ def _is_busy(conversation: Conversation) -> bool:
     return until > datetime.now(UTC)
 
 
+def _question_scenario(question: RepQuestion) -> str | None:
+    scenario = (question.target or {}).get("scenario")
+    return scenario if isinstance(scenario, str) else None
+
+
+def _rep_contact_required(conversation: Conversation, message_rows: list[Message]) -> bool:
+    """Q2: the agent's ``ask_representative`` tool reports
+    ``MISSING_REP_CONTACT`` when an identifying question needs the employee
+    number; the UI shows its dedicated field until one is stored."""
+    if conversation.rep_contact:
+        return False
+    return any(
+        m.role == "tool"
+        and m.content.get("tool") == "ask_representative"
+        and isinstance(result := m.content.get("result"), dict)
+        and result.get("error") == "MISSING_REP_CONTACT"
+        for m in message_rows
+    )
+
+
 def _build_response(
     conversation: Conversation,
     app_data: AppData,
@@ -82,19 +103,30 @@ def _build_response(
     messages: MessageRepository | None = None,
 ) -> ConversationResponse:
     state = _parse_state(conversation.state)
-    result: ComputeResult = compute(state, app_data)
     open_questions = [
         q
         for q in rep_questions.list()
         if q.conversation_id == conversation.id and q.status == "open"
     ]
+    blocking = [q for q in open_questions if q.kind != "free_text"]
+    result: ComputeResult = compute(
+        state,
+        app_data,
+        pending_choices=frozenset(
+            scenario.removeprefix("alt:")
+            for q in blocking
+            if (scenario := _question_scenario(q)) is not None and scenario.startswith("alt:")
+        ),
+        profile_escalated=any(q.kind == "profile_consistency" for q in blocking),
+    )
     message_rows = messages.list_for_conversation(conversation.id) if messages is not None else []
 
     today = None
-    if result.comparison is not None:
+    if result.comparison is not None and result.today_facts is not None:
         today = TodayResponse(
             netDisplay=result.comparison.today_net_display,
             breakdown=BreakdownResponse.of(result.comparison.today_breakdown),
+            facts=ScenarioFactsResponse.of(result.today_facts),
         )
 
     return ConversationResponse(
@@ -110,16 +142,22 @@ def _build_response(
             status=result.profile_consistency.value,
             tableGroup=result.profile_consistency_table_group,
         ),
+        groupBudget=result.group_budget,
+        familyTrackEligible=result.family_track_eligible,
+        repContactRequired=_rep_contact_required(conversation, message_rows),
         today=today,
         alternativeResults=[
             AlternativeResponse(
                 choice=a.choice,
                 label=a.label,
+                status=a.status,
                 eligible=a.eligible,
                 reason=a.reason,
                 netDisplay=a.net_display,
                 diffDisplay=a.diff_display,
                 explanation=a.explanation,
+                facts=ScenarioFactsResponse.of(a.facts) if a.facts is not None else None,
+                breakdown=BreakdownResponse.of(a.breakdown) if a.breakdown is not None else None,
             )
             for a in result.alternatives
         ],
@@ -130,6 +168,7 @@ def _build_response(
                 questionText=q.question_text,
                 status=q.status,
                 createdAt=q.created_at,
+                scenario=_question_scenario(q),
             )
             for q in open_questions
         ],

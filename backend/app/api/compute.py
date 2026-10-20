@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from decimal import Decimal
+from typing import Literal
 
 from app.api.errors import unprocessable
 from app.api.state_schemas import (
@@ -23,15 +24,42 @@ from app.app_data import AppData
 from app.data.catalogue import CatalogueCar
 from app.data.occupations import Occupation
 from app.data.vehicle_resolution import resolve_from_catalogue
-from app.data.vou_csv import VehicleNotFound
+from app.data.vou_csv import VehicleNotFound, VouRow
 from app.domain import eligibility as elig
 from app.domain.comparison import AlternativeResult, ComparisonResult, compare
 from app.domain.eligibility import EligibilityResult, Eligible, Ineligible, ProfileConsistency
 from app.domain.missing import EmployeeProfileDraft, missing_fields
-from app.domain.models import CarScenario, EmployeeProfile, NoCarScenario, Scenario, WaiverScenario
+from app.domain.models import (
+    CarScenario,
+    EmployeeProfile,
+    NetBreakdown,
+    NoCarScenario,
+    Scenario,
+    WaiverScenario,
+)
 from app.domain.money import percent_to_decimal, to_display
 
 PROFILE_INCONSISTENT_REASON = "הקבוצה שהוזנה אינה תואמת את טבלת העיסוקים - ממתין לאישור/תיקון"
+WAIVER_NOT_APPLICABLE_LABEL = "ויתור על הרכב"
+
+AlternativeStatus = Literal["ok", "ineligible", "missing", "pending_rep"]
+
+
+@dataclass(frozen=True, slots=True)
+class ScenarioFacts:
+    """UIE-02: the scenario's own inputs (cost, participation, value of use,
+    maintenance), known before any net is computed - so an ineligible or
+    pending alternative can still show what it is, just not a net."""
+
+    kind: Literal["car", "waiver", "no_car"]
+    label: str
+    monthly_cost: Decimal | None
+    value_of_use: Decimal
+    maintenance: Decimal
+    participation: Decimal
+    participation_source: str | None
+    is_family_car: bool
+    is_electric: bool
 
 
 @dataclass(frozen=True, slots=True)
@@ -43,6 +71,9 @@ class AlternativeOutcome:
     net_display: int | None
     diff_display: int | None
     explanation: str | None
+    status: AlternativeStatus = "ok"
+    facts: ScenarioFacts | None = None
+    breakdown: NetBreakdown | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -53,6 +84,47 @@ class ComputeResult:
     today_net_display: int | None
     alternatives: list[AlternativeOutcome]
     comparison: ComparisonResult | None
+    today_facts: ScenarioFacts | None = None
+    group_budget: int | None = None
+    family_track_eligible: bool | None = None
+
+
+def _scenario_facts(scenario: Scenario, eligible_drive_codes: list[str]) -> ScenarioFacts:
+    if isinstance(scenario, CarScenario):
+        return ScenarioFacts(
+            kind="car",
+            label=scenario.label,
+            monthly_cost=scenario.monthly_cost,
+            value_of_use=scenario.value_of_use,
+            maintenance=Decimal(0),
+            participation=scenario.participation,
+            participation_source=scenario.participation_source,
+            is_family_car=scenario.is_family_car,
+            is_electric=scenario.drive_code in eligible_drive_codes,
+        )
+    if isinstance(scenario, WaiverScenario):
+        return ScenarioFacts(
+            kind="waiver",
+            label=scenario.label,
+            monthly_cost=None,
+            value_of_use=Decimal(0),
+            maintenance=scenario.maintenance,
+            participation=Decimal(0),
+            participation_source=None,
+            is_family_car=False,
+            is_electric=False,
+        )
+    return ScenarioFacts(
+        kind="no_car",
+        label=scenario.label,
+        monthly_cost=None,
+        value_of_use=Decimal(0),
+        maintenance=Decimal(0),
+        participation=Decimal(0),
+        participation_source=None,
+        is_family_car=False,
+        is_electric=False,
+    )
 
 
 def _occupation_by_name(name: str | None, occupations: list[Occupation]) -> Occupation | None:
@@ -101,6 +173,26 @@ def _resolved_catalogue_scenario(
     )
 
 
+def _lookup_vou_row(
+    app_data: AppData,
+    tax_year: str,
+    reg_year: str,
+    vehicle_type_code: str,
+    manufacturer_code: str,
+    model_code: str,
+) -> VouRow:
+    try:
+        return app_data.vou_index.get(
+            tax_year, reg_year, vehicle_type_code, manufacturer_code, model_code
+        )
+    except VehicleNotFound as exc:
+        raise unprocessable(
+            "VEHICLE_NOT_FOUND",
+            "המפתח שסופק אינו קיים במאגר שווי השימוש של רשות המסים",
+            key=list(exc.key),
+        ) from exc
+
+
 def _build_today_scenario(current: CurrentSituation, app_data: AppData) -> Scenario | None:
     """Returns ``None`` when the current-car participation is still missing
     (caller adds ``current_participation`` to the missing list)."""
@@ -127,21 +219,31 @@ def _build_today_scenario(current: CurrentSituation, app_data: AppData) -> Scena
         )
 
     if isinstance(current, CurrentResolvedVehicle):
-        rules = app_data.rules
-        try:
-            row = app_data.vou_index.get(
-                str(rules.valueOfUse.taxYear),
-                current.reg_year,
-                current.vehicle_type_code,
-                current.manufacturer_code,
-                current.model_code,
+        tax_year = str(app_data.rules.valueOfUse.taxYear)
+        row = _lookup_vou_row(
+            app_data,
+            tax_year,
+            current.reg_year,
+            current.vehicle_type_code,
+            current.manufacturer_code,
+            current.model_code,
+        )
+        for key in current.equivalent_keys:
+            other = _lookup_vou_row(
+                app_data,
+                tax_year,
+                key.reg_year,
+                key.vehicle_type_code,
+                key.manufacturer_code,
+                key.model_code,
             )
-        except VehicleNotFound as exc:
-            raise unprocessable(
-                "VEHICLE_NOT_FOUND",
-                "המפתח שסופק אינו קיים במאגר שווי השימוש של רשות המסים",
-                key=list(exc.key),
-            ) from exc
+            if (other.value_of_use, other.drive_code) != (row.value_of_use, row.drive_code):
+                # Q5(i): rows are interchangeable for the calculation only when
+                # they agree on every field it reads; otherwise it is ambiguous.
+                raise unprocessable(
+                    "EQUIVALENT_KEYS_DIFFER",
+                    "הרכבים התואמים אינם זהים בשווי השימוש או בסוג ההנעה - יש לזהות את הרכב במדויק",
+                )
         if current.participation is None:
             return None
         return CarScenario(
@@ -173,7 +275,17 @@ def _family_track_in_scope(state: ConversationState, rules_family_cars: list[str
     return any(alt.choice in rules_family_cars for alt in state.alternatives)
 
 
-def compute(state: ConversationState, app_data: AppData) -> ComputeResult:
+def compute(
+    state: ConversationState,
+    app_data: AppData,
+    *,
+    pending_choices: frozenset[str] = frozenset(),
+    profile_escalated: bool = False,
+) -> ComputeResult:
+    """``pending_choices`` are alternatives with an open blocking rep question
+    (BR-11: their net is withheld until the representative answers);
+    ``profile_escalated`` means a BR-13 conflict already went to the rep, so
+    the withheld verdicts are ``pending_rep`` rather than ``missing``."""
     rules = app_data.rules
     missing: list[str] = []
 
@@ -193,6 +305,13 @@ def compute(state: ConversationState, app_data: AppData) -> ComputeResult:
     occupation = _occupation_by_name(profile.occupation, app_data.occupations)
     consistency, table_occupation = elig.check_profile_consistency(
         profile.group, profile.occupation, app_data.occupations
+    )
+    table_group = table_occupation.group if table_occupation is not None else None
+    group_budget = rules.budgets.get(profile.group) if profile.group is not None else None
+    family_track_eligible = (
+        isinstance(elig.check_family_track(profile.children_up_to_max_age, rules), Eligible)
+        if profile.children_up_to_max_age is not None
+        else None
     )
     family_in_scope = _family_track_in_scope(state, rules.familyTrack.cars)
     missing.extend(
@@ -217,12 +336,12 @@ def compute(state: ConversationState, app_data: AppData) -> ComputeResult:
         return ComputeResult(
             missing=sorted(set(missing)),
             profile_consistency=consistency,
-            profile_consistency_table_group=(
-                table_occupation.group if table_occupation is not None else None
-            ),
+            profile_consistency_table_group=table_group,
             today_net_display=None,
             alternatives=[],
             comparison=None,
+            group_budget=group_budget,
+            family_track_eligible=family_track_eligible,
         )
 
     assert profile.group is not None  # narrowed by the missing-field check above
@@ -244,6 +363,8 @@ def compute(state: ConversationState, app_data: AppData) -> ComputeResult:
         ProfileConsistency.MISMATCH,
         ProfileConsistency.NOT_IN_TABLE,
     )
+    unresolved_status: AlternativeStatus = "pending_rep" if profile_escalated else "missing"
+    eligible_drive_codes = rules.electric.eligibleDriveCodes
 
     alt_pairs: list[tuple[Scenario, EligibilityResult]] = []
     alt_meta: list[tuple[str, str | None]] = []  # (choice, error_code)
@@ -255,9 +376,13 @@ def compute(state: ConversationState, app_data: AppData) -> ComputeResult:
                 alt_meta.append((alt.choice, "PROFILE_INCONSISTENT"))
                 continue
             amount = Decimal(occupation.maintenance_amount or 0)
-            scenario: Scenario = WaiverScenario(
-                label=f"ויתור - אחזקת רכב {to_display(amount):,} ₪", maintenance=amount
+            # DATA-08: no maintenance amount means "waiver not applicable", not ₪0.
+            label = (
+                f"ויתור - אחזקת רכב {to_display(amount):,} ₪"
+                if occupation.maintenance_amount is not None
+                else WAIVER_NOT_APPLICABLE_LABEL
             )
+            scenario: Scenario = WaiverScenario(label=label, maintenance=amount)
             eligibility_result: EligibilityResult = (
                 Ineligible(reason=PROFILE_INCONSISTENT_REASON)
                 if blocked_by_consistency
@@ -303,34 +428,63 @@ def compute(state: ConversationState, app_data: AppData) -> ComputeResult:
                     choice=choice,
                     label=None,
                     eligible=None,
-                    reason=error_code,
+                    reason=PROFILE_INCONSISTENT_REASON,
                     net_display=None,
                     diff_display=None,
                     explanation=None,
+                    status=unresolved_status,
                 )
             )
             continue
+        alt_scenario = alt_pairs[result_index][0]
         alt_result: AlternativeResult = comparison_result.alternatives[result_index]
         result_index += 1
+        facts = _scenario_facts(alt_scenario, eligible_drive_codes)
+        eligible = isinstance(alt_result.eligibility, Eligible)
+        withheld_status: AlternativeStatus | None = None
+        if blocked_by_consistency:
+            withheld_status = unresolved_status
+        elif eligible and choice in pending_choices:
+            withheld_status = "pending_rep"
+
+        if withheld_status is not None:
+            alternatives.append(
+                AlternativeOutcome(
+                    choice=choice,
+                    label=alt_result.label,
+                    eligible=None if blocked_by_consistency else eligible,
+                    reason=alt_result.eligibility.reason,
+                    net_display=None,
+                    diff_display=None,
+                    explanation=None,
+                    status=withheld_status,
+                    facts=facts,
+                )
+            )
+            continue
         alternatives.append(
             AlternativeOutcome(
                 choice=choice,
                 label=alt_result.label,
-                eligible=isinstance(alt_result.eligibility, Eligible),
+                eligible=eligible,
                 reason=alt_result.eligibility.reason,
                 net_display=alt_result.net_display,
                 diff_display=alt_result.diff_display,
                 explanation=alt_result.explanation,
+                status="ok" if eligible else "ineligible",
+                facts=facts,
+                breakdown=alt_result.breakdown,
             )
         )
 
     return ComputeResult(
         missing=[],
         profile_consistency=consistency,
-        profile_consistency_table_group=(
-            table_occupation.group if table_occupation is not None else None
-        ),
+        profile_consistency_table_group=table_group,
         today_net_display=comparison_result.today_net_display,
         alternatives=alternatives,
         comparison=comparison_result,
+        today_facts=_scenario_facts(today_scenario, eligible_drive_codes),
+        group_budget=group_budget,
+        family_track_eligible=family_track_eligible,
     )

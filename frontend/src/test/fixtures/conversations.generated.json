@@ -1,0 +1,2267 @@
+{
+  "E-001": {
+    "id": "00000000-0000-0000-0000-000000000001",
+    "status": "active",
+    "stateVersion": 2,
+    "busy": false,
+    "profile": {
+      "group": "ג",
+      "occupation": "מנהל/ת מוצר",
+      "baseSalary": "18500",
+      "commissions": "0",
+      "bonus": "0",
+      "pensionRatePercent": "6",
+      "studyFundRatePercent": "2.5",
+      "creditPoints": "2.75",
+      "childrenUpToMaxAge": 2
+    },
+    "current": {
+      "kind": "catalogue_car",
+      "carId": "CAR-09",
+      "confirmedRegYear": "2025",
+      "participation": "300"
+    },
+    "alternatives": [
+      {
+        "choice": "CAR-10",
+        "participationOverride": null
+      }
+    ],
+    "missingFields": [],
+    "profileConsistency": {
+      "status": "consistent",
+      "tableGroup": "ג"
+    },
+    "groupBudget": 4500,
+    "familyTrackEligible": false,
+    "repContactRequired": false,
+    "today": {
+      "netDisplay": 11032,
+      "breakdown": {
+        "gross": {
+          "value": "18500",
+          "display": 18500
+        },
+        "valueOfUse": {
+          "value": "4070",
+          "display": 4070
+        },
+        "maintenance": {
+          "value": "0",
+          "display": 0
+        },
+        "electricGross": {
+          "value": "0",
+          "display": 0
+        },
+        "taxable": {
+          "value": "22570",
+          "display": 22570
+        },
+        "taxRaw": {
+          "value": "4341.40",
+          "display": 4341
+        },
+        "credits": {
+          "value": "898.2500",
+          "display": 898
+        },
+        "incomeTax": {
+          "value": "3443.1500",
+          "display": 3443
+        },
+        "nationalInsurance": {
+          "value": "1131.5888",
+          "display": 1132
+        },
+        "health": {
+          "value": "1020.9422",
+          "display": 1021
+        },
+        "pension": {
+          "value": "1110.00",
+          "display": 1110
+        },
+        "studyFund": {
+          "value": "462.500",
+          "display": 463
+        },
+        "participation": {
+          "value": "300",
+          "display": 300
+        },
+        "familyShare": {
+          "value": "0",
+          "display": 0
+        },
+        "net": {
+          "value": "11031.8190",
+          "display": 11032
+        }
+      },
+      "facts": {
+        "kind": "car",
+        "label": "COROLLA CROSS (2025)",
+        "monthlyCost": 4300,
+        "valueOfUse": 4070,
+        "maintenance": 0,
+        "participation": 300,
+        "participationSource": "employee",
+        "isFamilyCar": false,
+        "isElectric": false
+      }
+    },
+    "alternativeResults": [
+      {
+        "choice": "CAR-10",
+        "label": "ATTO 3 (2025)",
+        "status": "ok",
+        "eligible": true,
+        "reason": "הרכב מהקבוצה שלך או נמוכה ממנה",
+        "netDisplay": 11693,
+        "diffDisplay": 661,
+        "explanation": "שווי שימוש 4,070 → 3,130 ₪ · +250 ₪ נטו החזר חשמל (מגולם)",
+        "facts": {
+          "kind": "car",
+          "label": "ATTO 3 (2025)",
+          "monthlyCost": 4100,
+          "valueOfUse": 3130,
+          "maintenance": 0,
+          "participation": 300,
+          "participationSource": "catalogue_default",
+          "isFamilyCar": false,
+          "isElectric": true
+        },
+        "breakdown": {
+          "gross": {
+            "value": "18500",
+            "display": 18500
+          },
+          "valueOfUse": {
+            "value": "3130",
+            "display": 3130
+          },
+          "maintenance": {
+            "value": "0",
+            "display": 0
+          },
+          "electricGross": {
+            "value": "439.90849903220130212915714",
+            "display": 440
+          },
+          "taxable": {
+            "value": "22069.90849903220130212915714",
+            "display": 22070
+          },
+          "taxRaw": {
+            "value": "4181.171634699982403660038713",
+            "display": 4181
+          },
+          "credits": {
+            "value": "898.2500",
+            "display": 898
+          },
+          "incomeTax": {
+            "value": "3282.921634699982403660038713",
+            "display": 3283
+          },
+          "nationalInsurance": {
+            "value": "1096.582394932254091149041000",
+            "display": 1097
+          },
+          "health": {
+            "value": "995.0874693999648073200774241",
+            "display": 995
+          },
+          "pension": {
+            "value": "1110.00",
+            "display": 1110
+          },
+          "studyFund": {
+            "value": "462.500",
+            "display": 463
+          },
+          "participation": {
+            "value": "300",
+            "display": 300
+          },
+          "familyShare": {
+            "value": "0",
+            "display": 0
+          },
+          "net": {
+            "value": "11692.81700000000000000000001",
+            "display": 11693
+          }
+        }
+      }
+    ],
+    "openQuestions": [],
+    "messages": []
+  },
+  "E-002": {
+    "id": "00000000-0000-0000-0000-000000000002",
+    "status": "active",
+    "stateVersion": 2,
+    "busy": false,
+    "profile": {
+      "group": "ב",
+      "occupation": "נציג/ת מכירות שטח",
+      "baseSalary": "9800",
+      "commissions": "2400",
+      "bonus": "0",
+      "pensionRatePercent": "6",
+      "studyFundRatePercent": "0",
+      "creditPoints": "2.25",
+      "childrenUpToMaxAge": 5
+    },
+    "current": {
+      "kind": "catalogue_car",
+      "carId": "CAR-05",
+      "confirmedRegYear": "2025",
+      "participation": "250"
+    },
+    "alternatives": [
+      {
+        "choice": "CAR-19",
+        "participationOverride": null
+      }
+    ],
+    "missingFields": [],
+    "profileConsistency": {
+      "status": "consistent",
+      "tableGroup": "ב"
+    },
+    "groupBudget": 3700,
+    "familyTrackEligible": true,
+    "repContactRequired": false,
+    "today": {
+      "netDisplay": 8600,
+      "breakdown": {
+        "gross": {
+          "value": "12200",
+          "display": 12200
+        },
+        "valueOfUse": {
+          "value": "2950",
+          "display": 2950
+        },
+        "maintenance": {
+          "value": "0",
+          "display": 0
+        },
+        "electricGross": {
+          "value": "0",
+          "display": 0
+        },
+        "taxable": {
+          "value": "15150",
+          "display": 15150
+        },
+        "taxRaw": {
+          "value": "2146.00",
+          "display": 2146
+        },
+        "credits": {
+          "value": "777.2500",
+          "display": 777
+        },
+        "incomeTax": {
+          "value": "1368.7500",
+          "display": 1369
+        },
+        "nationalInsurance": {
+          "value": "612.1888",
+          "display": 612
+        },
+        "health": {
+          "value": "637.3282",
+          "display": 637
+        },
+        "pension": {
+          "value": "732.00",
+          "display": 732
+        },
+        "studyFund": {
+          "value": "0",
+          "display": 0
+        },
+        "participation": {
+          "value": "250",
+          "display": 250
+        },
+        "familyShare": {
+          "value": "0",
+          "display": 0
+        },
+        "net": {
+          "value": "8599.7330",
+          "display": 8600
+        }
+      },
+      "facts": {
+        "kind": "car",
+        "label": "NIRO (2025)",
+        "monthlyCost": 3600,
+        "valueOfUse": 2950,
+        "maintenance": 0,
+        "participation": 250,
+        "participationSource": "employee",
+        "isFamilyCar": false,
+        "isElectric": false
+      }
+    },
+    "alternativeResults": [
+      {
+        "choice": "CAR-19",
+        "label": "CARNIVAL (2025)",
+        "status": "ok",
+        "eligible": true,
+        "reason": "מסלול ברוכת ילדים (5 ילדים); על הפער מעל התקציב - 50% עובד",
+        "netDisplay": 5078,
+        "diffDisplay": -3522,
+        "explanation": "שווי שימוש 2,950 → 8,120 ₪ · השתתפות 250 → 500 ₪ · חלק העובד בפער המסלול המשפחתי 1,150 ₪",
+        "facts": {
+          "kind": "car",
+          "label": "CARNIVAL (2025)",
+          "monthlyCost": 6000,
+          "valueOfUse": 8120,
+          "maintenance": 0,
+          "participation": 500,
+          "participationSource": "catalogue_default",
+          "isFamilyCar": true,
+          "isElectric": false
+        },
+        "breakdown": {
+          "gross": {
+            "value": "12200",
+            "display": 12200
+          },
+          "valueOfUse": {
+            "value": "8120",
+            "display": 8120
+          },
+          "maintenance": {
+            "value": "0",
+            "display": 0
+          },
+          "electricGross": {
+            "value": "0",
+            "display": 0
+          },
+          "taxable": {
+            "value": "20320",
+            "display": 20320
+          },
+          "taxRaw": {
+            "value": "3638.70",
+            "display": 3639
+          },
+          "credits": {
+            "value": "777.2500",
+            "display": 777
+          },
+          "incomeTax": {
+            "value": "2861.4500",
+            "display": 2861
+          },
+          "nationalInsurance": {
+            "value": "974.0888",
+            "display": 974
+          },
+          "health": {
+            "value": "904.6172",
+            "display": 905
+          },
+          "pension": {
+            "value": "732.00",
+            "display": 732
+          },
+          "studyFund": {
+            "value": "0",
+            "display": 0
+          },
+          "participation": {
+            "value": "500",
+            "display": 500
+          },
+          "familyShare": {
+            "value": "1150.0",
+            "display": 1150
+          },
+          "net": {
+            "value": "5077.8440",
+            "display": 5078
+          }
+        }
+      }
+    ],
+    "openQuestions": [],
+    "messages": []
+  },
+  "E-003": {
+    "id": "00000000-0000-0000-0000-000000000003",
+    "status": "active",
+    "stateVersion": 2,
+    "busy": false,
+    "profile": {
+      "group": "ב",
+      "occupation": "מפתח/ת תוכנה",
+      "baseSalary": "21000",
+      "commissions": "0",
+      "bonus": "0",
+      "pensionRatePercent": "6.5",
+      "studyFundRatePercent": "2.5",
+      "creditPoints": "2.75",
+      "childrenUpToMaxAge": 0
+    },
+    "current": {
+      "kind": "waiver",
+      "maintenance": "1500"
+    },
+    "alternatives": [
+      {
+        "choice": "CAR-06",
+        "participationOverride": null
+      }
+    ],
+    "missingFields": [],
+    "profileConsistency": {
+      "status": "consistent",
+      "tableGroup": "ב"
+    },
+    "groupBudget": 3700,
+    "familyTrackEligible": false,
+    "repContactRequired": false,
+    "today": {
+      "netDisplay": 15047,
+      "breakdown": {
+        "gross": {
+          "value": "21000",
+          "display": 21000
+        },
+        "valueOfUse": {
+          "value": "0",
+          "display": 0
+        },
+        "maintenance": {
+          "value": "1500",
+          "display": 1500
+        },
+        "electricGross": {
+          "value": "0",
+          "display": 0
+        },
+        "taxable": {
+          "value": "22500",
+          "display": 22500
+        },
+        "taxRaw": {
+          "value": "4316.90",
+          "display": 4317
+        },
+        "credits": {
+          "value": "898.2500",
+          "display": 898
+        },
+        "incomeTax": {
+          "value": "3418.6500",
+          "display": 3419
+        },
+        "nationalInsurance": {
+          "value": "1126.6888",
+          "display": 1127
+        },
+        "health": {
+          "value": "1017.3232",
+          "display": 1017
+        },
+        "pension": {
+          "value": "1365.000",
+          "display": 1365
+        },
+        "studyFund": {
+          "value": "525.000",
+          "display": 525
+        },
+        "participation": {
+          "value": "0",
+          "display": 0
+        },
+        "familyShare": {
+          "value": "0",
+          "display": 0
+        },
+        "net": {
+          "value": "15047.3380",
+          "display": 15047
+        }
+      },
+      "facts": {
+        "kind": "waiver",
+        "label": "ויתור - אחזקת רכב 1,500 ₪",
+        "monthlyCost": null,
+        "valueOfUse": 0,
+        "maintenance": 1500,
+        "participation": 0,
+        "participationSource": null,
+        "isFamilyCar": false,
+        "isElectric": false
+      }
+    },
+    "alternativeResults": [
+      {
+        "choice": "CAR-06",
+        "label": "MG4 (2025)",
+        "status": "ok",
+        "eligible": true,
+        "reason": "הרכב מהקבוצה שלך או נמוכה ממנה",
+        "netDisplay": 13109,
+        "diffDisplay": -1938,
+        "explanation": "נוסף שווי שימוש 2,430 ₪ ובוטלה אחזקה 1,500 ₪ · +250 ₪ נטו החזר חשמל (מגולם) · השתתפות 0 → 250 ₪",
+        "facts": {
+          "kind": "car",
+          "label": "MG4 (2025)",
+          "monthlyCost": 3550,
+          "valueOfUse": 2430,
+          "maintenance": 0,
+          "participation": 250,
+          "participationSource": "catalogue_default",
+          "isFamilyCar": false,
+          "isElectric": true
+        },
+        "breakdown": {
+          "gross": {
+            "value": "21000",
+            "display": 21000
+          },
+          "valueOfUse": {
+            "value": "2430",
+            "display": 2430
+          },
+          "maintenance": {
+            "value": "0",
+            "display": 0
+          },
+          "electricGross": {
+            "value": "473.21597577134204050728753",
+            "display": 473
+          },
+          "taxable": {
+            "value": "23903.21597577134204050728753",
+            "display": 23903
+          },
+          "taxRaw": {
+            "value": "4808.025591519969714177550636",
+            "display": 4808
+          },
+          "credits": {
+            "value": "898.2500",
+            "display": 898
+          },
+          "incomeTax": {
+            "value": "3909.775591519969714177550636",
+            "display": 3910
+          },
+          "nationalInsurance": {
+            "value": "1224.913918303993942835510127",
+            "display": 1225
+          },
+          "health": {
+            "value": "1089.869465947378383494226765",
+            "display": 1090
+          },
+          "pension": {
+            "value": "1365.000",
+            "display": 1365
+          },
+          "studyFund": {
+            "value": "525.000",
+            "display": 525
+          },
+          "participation": {
+            "value": "250",
+            "display": 250
+          },
+          "familyShare": {
+            "value": "0",
+            "display": 0
+          },
+          "net": {
+            "value": "13108.65700000000000000000000",
+            "display": 13109
+          }
+        }
+      }
+    ],
+    "openQuestions": [],
+    "messages": []
+  },
+  "E-004": {
+    "id": "00000000-0000-0000-0000-000000000004",
+    "status": "active",
+    "stateVersion": 2,
+    "busy": false,
+    "profile": {
+      "group": "ג",
+      "occupation": "מנהל/ת אזור מכירות",
+      "baseSalary": "16000",
+      "commissions": "3000",
+      "bonus": "0",
+      "pensionRatePercent": "6",
+      "studyFundRatePercent": "2.5",
+      "creditPoints": "2.25",
+      "childrenUpToMaxAge": 3
+    },
+    "current": {
+      "kind": "catalogue_car",
+      "carId": "CAR-12",
+      "confirmedRegYear": "2025",
+      "participation": "400"
+    },
+    "alternatives": [
+      {
+        "choice": "CAR-11",
+        "participationOverride": null
+      }
+    ],
+    "missingFields": [],
+    "profileConsistency": {
+      "status": "consistent",
+      "tableGroup": "ג"
+    },
+    "groupBudget": 4500,
+    "familyTrackEligible": false,
+    "repContactRequired": false,
+    "today": {
+      "netDisplay": 10693,
+      "breakdown": {
+        "gross": {
+          "value": "19000",
+          "display": 19000
+        },
+        "valueOfUse": {
+          "value": "4790",
+          "display": 4790
+        },
+        "maintenance": {
+          "value": "0",
+          "display": 0
+        },
+        "electricGross": {
+          "value": "0",
+          "display": 0
+        },
+        "taxable": {
+          "value": "23790",
+          "display": 23790
+        },
+        "taxRaw": {
+          "value": "4768.40",
+          "display": 4768
+        },
+        "credits": {
+          "value": "777.2500",
+          "display": 777
+        },
+        "incomeTax": {
+          "value": "3991.1500",
+          "display": 3991
+        },
+        "nationalInsurance": {
+          "value": "1216.9888",
+          "display": 1217
+        },
+        "health": {
+          "value": "1084.0162",
+          "display": 1084
+        },
+        "pension": {
+          "value": "1140.00",
+          "display": 1140
+        },
+        "studyFund": {
+          "value": "475.000",
+          "display": 475
+        },
+        "participation": {
+          "value": "400",
+          "display": 400
+        },
+        "familyShare": {
+          "value": "0",
+          "display": 0
+        },
+        "net": {
+          "value": "10692.8450",
+          "display": 10693
+        }
+      },
+      "facts": {
+        "kind": "car",
+        "label": "TUCSON (2025)",
+        "monthlyCost": 4450,
+        "valueOfUse": 4790,
+        "maintenance": 0,
+        "participation": 400,
+        "participationSource": "employee",
+        "isFamilyCar": false,
+        "isElectric": false
+      }
+    },
+    "alternativeResults": [
+      {
+        "choice": "CAR-11",
+        "label": "EV3 (2025)",
+        "status": "ok",
+        "eligible": true,
+        "reason": "הרכב מהקבוצה שלך או נמוכה ממנה",
+        "netDisplay": 11900,
+        "diffDisplay": 1207,
+        "explanation": "שווי שימוש 4,790 → 2,930 ₪ · +250 ₪ נטו החזר חשמל (מגולם) · השתתפות 400 → 300 ₪",
+        "facts": {
+          "kind": "car",
+          "label": "EV3 (2025)",
+          "monthlyCost": 4350,
+          "valueOfUse": 2930,
+          "maintenance": 0,
+          "participation": 300,
+          "participationSource": "catalogue_default",
+          "isFamilyCar": false,
+          "isElectric": true
+        },
+        "breakdown": {
+          "gross": {
+            "value": "19000",
+            "display": 19000
+          },
+          "valueOfUse": {
+            "value": "2930",
+            "display": 2930
+          },
+          "maintenance": {
+            "value": "0",
+            "display": 0
+          },
+          "electricGross": {
+            "value": "439.90849903220130212915714",
+            "display": 440
+          },
+          "taxable": {
+            "value": "22369.90849903220130212915714",
+            "display": 22370
+          },
+          "taxRaw": {
+            "value": "4274.171634699982403660038713",
+            "display": 4274
+          },
+          "credits": {
+            "value": "777.2500",
+            "display": 777
+          },
+          "incomeTax": {
+            "value": "3496.921634699982403660038713",
+            "display": 3497
+          },
+          "nationalInsurance": {
+            "value": "1117.582394932254091149041000",
+            "display": 1118
+          },
+          "health": {
+            "value": "1010.597469399964807320077424",
+            "display": 1011
+          },
+          "pension": {
+            "value": "1140.00",
+            "display": 1140
+          },
+          "studyFund": {
+            "value": "475.000",
+            "display": 475
+          },
+          "participation": {
+            "value": "300",
+            "display": 300
+          },
+          "familyShare": {
+            "value": "0",
+            "display": 0
+          },
+          "net": {
+            "value": "11899.80700000000000000000001",
+            "display": 11900
+          }
+        }
+      }
+    ],
+    "openQuestions": [],
+    "messages": []
+  },
+  "E-005": {
+    "id": "00000000-0000-0000-0000-000000000005",
+    "status": "active",
+    "stateVersion": 2,
+    "busy": false,
+    "profile": {
+      "group": "ג",
+      "occupation": "מנהל/ת פיתוח",
+      "baseSalary": "27000",
+      "commissions": "0",
+      "bonus": "0",
+      "pensionRatePercent": "7",
+      "studyFundRatePercent": "2.5",
+      "creditPoints": "2.75",
+      "childrenUpToMaxAge": 1
+    },
+    "current": {
+      "kind": "catalogue_car",
+      "carId": "CAR-13",
+      "confirmedRegYear": "2025",
+      "participation": "350"
+    },
+    "alternatives": [
+      {
+        "choice": "waiver",
+        "participationOverride": null
+      }
+    ],
+    "missingFields": [],
+    "profileConsistency": {
+      "status": "consistent",
+      "tableGroup": "ג"
+    },
+    "groupBudget": 4500,
+    "familyTrackEligible": false,
+    "repContactRequired": false,
+    "today": {
+      "netDisplay": 14244,
+      "breakdown": {
+        "gross": {
+          "value": "27000",
+          "display": 27000
+        },
+        "valueOfUse": {
+          "value": "4570",
+          "display": 4570
+        },
+        "maintenance": {
+          "value": "0",
+          "display": 0
+        },
+        "electricGross": {
+          "value": "0",
+          "display": 0
+        },
+        "taxable": {
+          "value": "31570",
+          "display": 31570
+        },
+        "taxRaw": {
+          "value": "7491.40",
+          "display": 7491
+        },
+        "credits": {
+          "value": "898.2500",
+          "display": 898
+        },
+        "incomeTax": {
+          "value": "6593.1500",
+          "display": 6593
+        },
+        "nationalInsurance": {
+          "value": "1761.5888",
+          "display": 1762
+        },
+        "health": {
+          "value": "1486.2422",
+          "display": 1486
+        },
+        "pension": {
+          "value": "1890.00",
+          "display": 1890
+        },
+        "studyFund": {
+          "value": "675.000",
+          "display": 675
+        },
+        "participation": {
+          "value": "350",
+          "display": 350
+        },
+        "familyShare": {
+          "value": "0",
+          "display": 0
+        },
+        "net": {
+          "value": "14244.0190",
+          "display": 14244
+        }
+      },
+      "facts": {
+        "kind": "car",
+        "label": "MAZDA 3 (2025)",
+        "monthlyCost": 4200,
+        "valueOfUse": 4570,
+        "maintenance": 0,
+        "participation": 350,
+        "participationSource": "employee",
+        "isFamilyCar": false,
+        "isElectric": false
+      }
+    },
+    "alternativeResults": [
+      {
+        "choice": "waiver",
+        "label": "ויתור - אחזקת רכב 2,000 ₪",
+        "status": "ok",
+        "eligible": true,
+        "reason": "העיסוק מאפשר ויתור",
+        "netDisplay": 17806,
+        "diffDisplay": 3562,
+        "explanation": "בוטל שווי שימוש 4,570 ₪, נוספה אחזקה 2,000 ₪ (חייבת במס) · השתתפות 350 → 0 ₪",
+        "facts": {
+          "kind": "waiver",
+          "label": "ויתור - אחזקת רכב 2,000 ₪",
+          "monthlyCost": null,
+          "valueOfUse": 0,
+          "maintenance": 2000,
+          "participation": 0,
+          "participationSource": null,
+          "isFamilyCar": false,
+          "isElectric": false
+        },
+        "breakdown": {
+          "gross": {
+            "value": "27000",
+            "display": 27000
+          },
+          "valueOfUse": {
+            "value": "0",
+            "display": 0
+          },
+          "maintenance": {
+            "value": "2000",
+            "display": 2000
+          },
+          "electricGross": {
+            "value": "0",
+            "display": 0
+          },
+          "taxable": {
+            "value": "29000",
+            "display": 29000
+          },
+          "taxRaw": {
+            "value": "6591.90",
+            "display": 6592
+          },
+          "credits": {
+            "value": "898.2500",
+            "display": 898
+          },
+          "incomeTax": {
+            "value": "5693.6500",
+            "display": 5694
+          },
+          "nationalInsurance": {
+            "value": "1581.6888",
+            "display": 1582
+          },
+          "health": {
+            "value": "1353.3732",
+            "display": 1353
+          },
+          "pension": {
+            "value": "1890.00",
+            "display": 1890
+          },
+          "studyFund": {
+            "value": "675.000",
+            "display": 675
+          },
+          "participation": {
+            "value": "0",
+            "display": 0
+          },
+          "familyShare": {
+            "value": "0",
+            "display": 0
+          },
+          "net": {
+            "value": "17806.2880",
+            "display": 17806
+          }
+        }
+      }
+    ],
+    "openQuestions": [],
+    "messages": []
+  },
+  "E-006": {
+    "id": "00000000-0000-0000-0000-000000000006",
+    "status": "active",
+    "stateVersion": 2,
+    "busy": false,
+    "profile": {
+      "group": "ד",
+      "occupation": "מנהל/ת מחלקה",
+      "baseSalary": "32000",
+      "commissions": "0",
+      "bonus": "2000",
+      "pensionRatePercent": "6",
+      "studyFundRatePercent": "2.5",
+      "creditPoints": "2.25",
+      "childrenUpToMaxAge": 4
+    },
+    "current": {
+      "kind": "catalogue_car",
+      "carId": "CAR-15",
+      "confirmedRegYear": "2025",
+      "participation": "500"
+    },
+    "alternatives": [
+      {
+        "choice": "CAR-14",
+        "participationOverride": null
+      }
+    ],
+    "missingFields": [],
+    "profileConsistency": {
+      "status": "consistent",
+      "tableGroup": "ד"
+    },
+    "groupBudget": 5200,
+    "familyTrackEligible": true,
+    "repContactRequired": false,
+    "today": {
+      "netDisplay": 17073,
+      "breakdown": {
+        "gross": {
+          "value": "34000",
+          "display": 34000
+        },
+        "valueOfUse": {
+          "value": "5150",
+          "display": 5150
+        },
+        "maintenance": {
+          "value": "0",
+          "display": 0
+        },
+        "electricGross": {
+          "value": "0",
+          "display": 0
+        },
+        "taxable": {
+          "value": "39150",
+          "display": 39150
+        },
+        "taxRaw": {
+          "value": "10144.40",
+          "display": 10144
+        },
+        "credits": {
+          "value": "777.2500",
+          "display": 777
+        },
+        "incomeTax": {
+          "value": "9367.1500",
+          "display": 9367
+        },
+        "nationalInsurance": {
+          "value": "2292.1888",
+          "display": 2292
+        },
+        "health": {
+          "value": "1878.1282",
+          "display": 1878
+        },
+        "pension": {
+          "value": "2040.00",
+          "display": 2040
+        },
+        "studyFund": {
+          "value": "850.000",
+          "display": 850
+        },
+        "participation": {
+          "value": "500",
+          "display": 500
+        },
+        "familyShare": {
+          "value": "0",
+          "display": 0
+        },
+        "net": {
+          "value": "17072.5330",
+          "display": 17073
+        }
+      },
+      "facts": {
+        "kind": "car",
+        "label": "OCTAVIA (2025)",
+        "monthlyCost": 5000,
+        "valueOfUse": 5150,
+        "maintenance": 0,
+        "participation": 500,
+        "participationSource": "employee",
+        "isFamilyCar": false,
+        "isElectric": false
+      }
+    },
+    "alternativeResults": [
+      {
+        "choice": "CAR-14",
+        "label": "MODEL 3 (2025)",
+        "status": "ok",
+        "eligible": true,
+        "reason": "הרכב מהקבוצה שלך או נמוכה ממנה",
+        "netDisplay": 17794,
+        "diffDisplay": 721,
+        "explanation": "שווי שימוש 5,150 → 4,150 ₪ · +250 ₪ נטו החזר חשמל (מגולם)",
+        "facts": {
+          "kind": "car",
+          "label": "MODEL 3 (2025)",
+          "monthlyCost": 5100,
+          "valueOfUse": 4150,
+          "maintenance": 0,
+          "participation": 500,
+          "participationSource": "catalogue_default",
+          "isFamilyCar": false,
+          "isElectric": true
+        },
+        "breakdown": {
+          "gross": {
+            "value": "34000",
+            "display": 34000
+          },
+          "valueOfUse": {
+            "value": "4150",
+            "display": 4150
+          },
+          "maintenance": {
+            "value": "0",
+            "display": 0
+          },
+          "electricGross": {
+            "value": "473.21597577134204050728753",
+            "display": 473
+          },
+          "taxable": {
+            "value": "38623.21597577134204050728753",
+            "display": 38623
+          },
+          "taxRaw": {
+            "value": "9960.025591519969714177550636",
+            "display": 9960
+          },
+          "credits": {
+            "value": "777.2500",
+            "display": 777
+          },
+          "incomeTax": {
+            "value": "9182.775591519969714177550636",
+            "display": 9183
+          },
+          "nationalInsurance": {
+            "value": "2255.313918303993942835510127",
+            "display": 2255
+          },
+          "health": {
+            "value": "1850.893465947378383494226765",
+            "display": 1851
+          },
+          "pension": {
+            "value": "2040.00",
+            "display": 2040
+          },
+          "studyFund": {
+            "value": "850.000",
+            "display": 850
+          },
+          "participation": {
+            "value": "500",
+            "display": 500
+          },
+          "familyShare": {
+            "value": "0",
+            "display": 0
+          },
+          "net": {
+            "value": "17794.23300000000000000000000",
+            "display": 17794
+          }
+        }
+      }
+    ],
+    "openQuestions": [],
+    "messages": []
+  },
+  "X15": {
+    "id": "00000000-0000-0000-0000-000000000007",
+    "status": "active",
+    "stateVersion": 2,
+    "busy": false,
+    "profile": {
+      "group": "ג",
+      "occupation": "מנהל/ת מוצר",
+      "baseSalary": "18500",
+      "commissions": "0",
+      "bonus": "0",
+      "pensionRatePercent": "6",
+      "studyFundRatePercent": "2.5",
+      "creditPoints": "2.75",
+      "childrenUpToMaxAge": 2
+    },
+    "current": {
+      "kind": "catalogue_car",
+      "carId": "CAR-08",
+      "confirmedRegYear": "2026",
+      "participation": "250"
+    },
+    "alternatives": [
+      {
+        "choice": "CAR-06",
+        "participationOverride": null
+      }
+    ],
+    "missingFields": [],
+    "profileConsistency": {
+      "status": "consistent",
+      "tableGroup": "ג"
+    },
+    "groupBudget": 4500,
+    "familyTrackEligible": false,
+    "repContactRequired": false,
+    "today": {
+      "netDisplay": 11816,
+      "breakdown": {
+        "gross": {
+          "value": "18500",
+          "display": 18500
+        },
+        "valueOfUse": {
+          "value": "2960",
+          "display": 2960
+        },
+        "maintenance": {
+          "value": "0",
+          "display": 0
+        },
+        "electricGross": {
+          "value": "439.90849903220130212915714",
+          "display": 440
+        },
+        "taxable": {
+          "value": "21899.90849903220130212915714",
+          "display": 21900
+        },
+        "taxRaw": {
+          "value": "4128.471634699982403660038713",
+          "display": 4128
+        },
+        "credits": {
+          "value": "898.2500",
+          "display": 898
+        },
+        "incomeTax": {
+          "value": "3230.221634699982403660038713",
+          "display": 3230
+        },
+        "nationalInsurance": {
+          "value": "1084.682394932254091149041000",
+          "display": 1085
+        },
+        "health": {
+          "value": "986.2984693999648073200774241",
+          "display": 986
+        },
+        "pension": {
+          "value": "1110.00",
+          "display": 1110
+        },
+        "studyFund": {
+          "value": "462.500",
+          "display": 463
+        },
+        "participation": {
+          "value": "250",
+          "display": 250
+        },
+        "familyShare": {
+          "value": "0",
+          "display": 0
+        },
+        "net": {
+          "value": "11816.20600000000000000000001",
+          "display": 11816
+        }
+      },
+      "facts": {
+        "kind": "car",
+        "label": "KONA EV (2026)",
+        "monthlyCost": 3650,
+        "valueOfUse": 2960,
+        "maintenance": 0,
+        "participation": 250,
+        "participationSource": "employee",
+        "isFamilyCar": false,
+        "isElectric": true
+      }
+    },
+    "alternativeResults": [
+      {
+        "choice": "CAR-06",
+        "label": "MG4 (2025)",
+        "status": "ok",
+        "eligible": true,
+        "reason": "הרכב מהקבוצה שלך או נמוכה ממנה",
+        "netDisplay": 12045,
+        "diffDisplay": 229,
+        "explanation": "שווי שימוש 2,960 → 2,430 ₪ · +250 ₪ נטו החזר חשמל (מגולם)",
+        "facts": {
+          "kind": "car",
+          "label": "MG4 (2025)",
+          "monthlyCost": 3550,
+          "valueOfUse": 2430,
+          "maintenance": 0,
+          "participation": 250,
+          "participationSource": "catalogue_default",
+          "isFamilyCar": false,
+          "isElectric": true
+        },
+        "breakdown": {
+          "gross": {
+            "value": "18500",
+            "display": 18500
+          },
+          "valueOfUse": {
+            "value": "2430",
+            "display": 2430
+          },
+          "maintenance": {
+            "value": "0",
+            "display": 0
+          },
+          "electricGross": {
+            "value": "439.90849903220130212915714",
+            "display": 440
+          },
+          "taxable": {
+            "value": "21369.90849903220130212915714",
+            "display": 21370
+          },
+          "taxRaw": {
+            "value": "3964.171634699982403660038713",
+            "display": 3964
+          },
+          "credits": {
+            "value": "898.2500",
+            "display": 898
+          },
+          "incomeTax": {
+            "value": "3065.921634699982403660038713",
+            "display": 3066
+          },
+          "nationalInsurance": {
+            "value": "1047.582394932254091149041000",
+            "display": 1048
+          },
+          "health": {
+            "value": "958.8974693999648073200774241",
+            "display": 959
+          },
+          "pension": {
+            "value": "1110.00",
+            "display": 1110
+          },
+          "studyFund": {
+            "value": "462.500",
+            "display": 463
+          },
+          "participation": {
+            "value": "250",
+            "display": 250
+          },
+          "familyShare": {
+            "value": "0",
+            "display": 0
+          },
+          "net": {
+            "value": "12045.00700000000000000000001",
+            "display": 12045
+          }
+        }
+      }
+    ],
+    "openQuestions": [],
+    "messages": []
+  },
+  "ineligible": {
+    "id": "00000000-0000-0000-0000-000000000008",
+    "status": "active",
+    "stateVersion": 2,
+    "busy": false,
+    "profile": {
+      "group": "ג",
+      "occupation": "מנהל/ת מוצר",
+      "baseSalary": "18500",
+      "commissions": "0",
+      "bonus": "0",
+      "pensionRatePercent": "6",
+      "studyFundRatePercent": "2.5",
+      "creditPoints": "2.75",
+      "childrenUpToMaxAge": 2
+    },
+    "current": {
+      "kind": "catalogue_car",
+      "carId": "CAR-09",
+      "confirmedRegYear": "2025",
+      "participation": "300"
+    },
+    "alternatives": [
+      {
+        "choice": "CAR-14",
+        "participationOverride": null
+      }
+    ],
+    "missingFields": [],
+    "profileConsistency": {
+      "status": "consistent",
+      "tableGroup": "ג"
+    },
+    "groupBudget": 4500,
+    "familyTrackEligible": false,
+    "repContactRequired": false,
+    "today": {
+      "netDisplay": 11032,
+      "breakdown": {
+        "gross": {
+          "value": "18500",
+          "display": 18500
+        },
+        "valueOfUse": {
+          "value": "4070",
+          "display": 4070
+        },
+        "maintenance": {
+          "value": "0",
+          "display": 0
+        },
+        "electricGross": {
+          "value": "0",
+          "display": 0
+        },
+        "taxable": {
+          "value": "22570",
+          "display": 22570
+        },
+        "taxRaw": {
+          "value": "4341.40",
+          "display": 4341
+        },
+        "credits": {
+          "value": "898.2500",
+          "display": 898
+        },
+        "incomeTax": {
+          "value": "3443.1500",
+          "display": 3443
+        },
+        "nationalInsurance": {
+          "value": "1131.5888",
+          "display": 1132
+        },
+        "health": {
+          "value": "1020.9422",
+          "display": 1021
+        },
+        "pension": {
+          "value": "1110.00",
+          "display": 1110
+        },
+        "studyFund": {
+          "value": "462.500",
+          "display": 463
+        },
+        "participation": {
+          "value": "300",
+          "display": 300
+        },
+        "familyShare": {
+          "value": "0",
+          "display": 0
+        },
+        "net": {
+          "value": "11031.8190",
+          "display": 11032
+        }
+      },
+      "facts": {
+        "kind": "car",
+        "label": "COROLLA CROSS (2025)",
+        "monthlyCost": 4300,
+        "valueOfUse": 4070,
+        "maintenance": 0,
+        "participation": 300,
+        "participationSource": "employee",
+        "isFamilyCar": false,
+        "isElectric": false
+      }
+    },
+    "alternativeResults": [
+      {
+        "choice": "CAR-14",
+        "label": "MODEL 3 (2025)",
+        "status": "ineligible",
+        "eligible": false,
+        "reason": "הרכב מקבוצה גבוהה מקבוצת הזכאות שלך",
+        "netDisplay": null,
+        "diffDisplay": null,
+        "explanation": null,
+        "facts": {
+          "kind": "car",
+          "label": "MODEL 3 (2025)",
+          "monthlyCost": 5100,
+          "valueOfUse": 4150,
+          "maintenance": 0,
+          "participation": 500,
+          "participationSource": "catalogue_default",
+          "isFamilyCar": false,
+          "isElectric": true
+        },
+        "breakdown": null
+      }
+    ],
+    "openQuestions": [],
+    "messages": []
+  },
+  "waiverRefused": {
+    "id": "00000000-0000-0000-0000-000000000009",
+    "status": "active",
+    "stateVersion": 2,
+    "busy": false,
+    "profile": {
+      "group": "ב",
+      "occupation": "נציג/ת מכירות שטח",
+      "baseSalary": "9800",
+      "commissions": "2400",
+      "bonus": "0",
+      "pensionRatePercent": "6",
+      "studyFundRatePercent": "0",
+      "creditPoints": "2.25",
+      "childrenUpToMaxAge": 5
+    },
+    "current": {
+      "kind": "catalogue_car",
+      "carId": "CAR-05",
+      "confirmedRegYear": "2025",
+      "participation": "250"
+    },
+    "alternatives": [
+      {
+        "choice": "waiver",
+        "participationOverride": null
+      }
+    ],
+    "missingFields": [],
+    "profileConsistency": {
+      "status": "consistent",
+      "tableGroup": "ב"
+    },
+    "groupBudget": 3700,
+    "familyTrackEligible": true,
+    "repContactRequired": false,
+    "today": {
+      "netDisplay": 8600,
+      "breakdown": {
+        "gross": {
+          "value": "12200",
+          "display": 12200
+        },
+        "valueOfUse": {
+          "value": "2950",
+          "display": 2950
+        },
+        "maintenance": {
+          "value": "0",
+          "display": 0
+        },
+        "electricGross": {
+          "value": "0",
+          "display": 0
+        },
+        "taxable": {
+          "value": "15150",
+          "display": 15150
+        },
+        "taxRaw": {
+          "value": "2146.00",
+          "display": 2146
+        },
+        "credits": {
+          "value": "777.2500",
+          "display": 777
+        },
+        "incomeTax": {
+          "value": "1368.7500",
+          "display": 1369
+        },
+        "nationalInsurance": {
+          "value": "612.1888",
+          "display": 612
+        },
+        "health": {
+          "value": "637.3282",
+          "display": 637
+        },
+        "pension": {
+          "value": "732.00",
+          "display": 732
+        },
+        "studyFund": {
+          "value": "0",
+          "display": 0
+        },
+        "participation": {
+          "value": "250",
+          "display": 250
+        },
+        "familyShare": {
+          "value": "0",
+          "display": 0
+        },
+        "net": {
+          "value": "8599.7330",
+          "display": 8600
+        }
+      },
+      "facts": {
+        "kind": "car",
+        "label": "NIRO (2025)",
+        "monthlyCost": 3600,
+        "valueOfUse": 2950,
+        "maintenance": 0,
+        "participation": 250,
+        "participationSource": "employee",
+        "isFamilyCar": false,
+        "isElectric": false
+      }
+    },
+    "alternativeResults": [
+      {
+        "choice": "waiver",
+        "label": "ויתור על הרכב",
+        "status": "ineligible",
+        "eligible": false,
+        "reason": "תפקיד שטח - רכב חובה, אין ויתור",
+        "netDisplay": null,
+        "diffDisplay": null,
+        "explanation": null,
+        "facts": {
+          "kind": "waiver",
+          "label": "ויתור על הרכב",
+          "monthlyCost": null,
+          "valueOfUse": 0,
+          "maintenance": 0,
+          "participation": 0,
+          "participationSource": null,
+          "isFamilyCar": false,
+          "isElectric": false
+        },
+        "breakdown": null
+      }
+    ],
+    "openQuestions": [],
+    "messages": []
+  },
+  "multi": {
+    "id": "00000000-0000-0000-0000-00000000000a",
+    "status": "active",
+    "stateVersion": 2,
+    "busy": false,
+    "profile": {
+      "group": "ג",
+      "occupation": "מנהל/ת מוצר",
+      "baseSalary": "18500",
+      "commissions": "0",
+      "bonus": "0",
+      "pensionRatePercent": "6",
+      "studyFundRatePercent": "2.5",
+      "creditPoints": "2.75",
+      "childrenUpToMaxAge": 2
+    },
+    "current": {
+      "kind": "catalogue_car",
+      "carId": "CAR-09",
+      "confirmedRegYear": "2025",
+      "participation": "300"
+    },
+    "alternatives": [
+      {
+        "choice": "CAR-10",
+        "participationOverride": null
+      },
+      {
+        "choice": "CAR-11",
+        "participationOverride": null
+      },
+      {
+        "choice": "waiver",
+        "participationOverride": null
+      },
+      {
+        "choice": "CAR-14",
+        "participationOverride": null
+      }
+    ],
+    "missingFields": [],
+    "profileConsistency": {
+      "status": "consistent",
+      "tableGroup": "ג"
+    },
+    "groupBudget": 4500,
+    "familyTrackEligible": false,
+    "repContactRequired": false,
+    "today": {
+      "netDisplay": 11032,
+      "breakdown": {
+        "gross": {
+          "value": "18500",
+          "display": 18500
+        },
+        "valueOfUse": {
+          "value": "4070",
+          "display": 4070
+        },
+        "maintenance": {
+          "value": "0",
+          "display": 0
+        },
+        "electricGross": {
+          "value": "0",
+          "display": 0
+        },
+        "taxable": {
+          "value": "22570",
+          "display": 22570
+        },
+        "taxRaw": {
+          "value": "4341.40",
+          "display": 4341
+        },
+        "credits": {
+          "value": "898.2500",
+          "display": 898
+        },
+        "incomeTax": {
+          "value": "3443.1500",
+          "display": 3443
+        },
+        "nationalInsurance": {
+          "value": "1131.5888",
+          "display": 1132
+        },
+        "health": {
+          "value": "1020.9422",
+          "display": 1021
+        },
+        "pension": {
+          "value": "1110.00",
+          "display": 1110
+        },
+        "studyFund": {
+          "value": "462.500",
+          "display": 463
+        },
+        "participation": {
+          "value": "300",
+          "display": 300
+        },
+        "familyShare": {
+          "value": "0",
+          "display": 0
+        },
+        "net": {
+          "value": "11031.8190",
+          "display": 11032
+        }
+      },
+      "facts": {
+        "kind": "car",
+        "label": "COROLLA CROSS (2025)",
+        "monthlyCost": 4300,
+        "valueOfUse": 4070,
+        "maintenance": 0,
+        "participation": 300,
+        "participationSource": "employee",
+        "isFamilyCar": false,
+        "isElectric": false
+      }
+    },
+    "alternativeResults": [
+      {
+        "choice": "CAR-10",
+        "label": "ATTO 3 (2025)",
+        "status": "ok",
+        "eligible": true,
+        "reason": "הרכב מהקבוצה שלך או נמוכה ממנה",
+        "netDisplay": 11693,
+        "diffDisplay": 661,
+        "explanation": "שווי שימוש 4,070 → 3,130 ₪ · +250 ₪ נטו החזר חשמל (מגולם)",
+        "facts": {
+          "kind": "car",
+          "label": "ATTO 3 (2025)",
+          "monthlyCost": 4100,
+          "valueOfUse": 3130,
+          "maintenance": 0,
+          "participation": 300,
+          "participationSource": "catalogue_default",
+          "isFamilyCar": false,
+          "isElectric": true
+        },
+        "breakdown": {
+          "gross": {
+            "value": "18500",
+            "display": 18500
+          },
+          "valueOfUse": {
+            "value": "3130",
+            "display": 3130
+          },
+          "maintenance": {
+            "value": "0",
+            "display": 0
+          },
+          "electricGross": {
+            "value": "439.90849903220130212915714",
+            "display": 440
+          },
+          "taxable": {
+            "value": "22069.90849903220130212915714",
+            "display": 22070
+          },
+          "taxRaw": {
+            "value": "4181.171634699982403660038713",
+            "display": 4181
+          },
+          "credits": {
+            "value": "898.2500",
+            "display": 898
+          },
+          "incomeTax": {
+            "value": "3282.921634699982403660038713",
+            "display": 3283
+          },
+          "nationalInsurance": {
+            "value": "1096.582394932254091149041000",
+            "display": 1097
+          },
+          "health": {
+            "value": "995.0874693999648073200774241",
+            "display": 995
+          },
+          "pension": {
+            "value": "1110.00",
+            "display": 1110
+          },
+          "studyFund": {
+            "value": "462.500",
+            "display": 463
+          },
+          "participation": {
+            "value": "300",
+            "display": 300
+          },
+          "familyShare": {
+            "value": "0",
+            "display": 0
+          },
+          "net": {
+            "value": "11692.81700000000000000000001",
+            "display": 11693
+          }
+        }
+      },
+      {
+        "choice": "CAR-11",
+        "label": "EV3 (2025)",
+        "status": "ok",
+        "eligible": true,
+        "reason": "הרכב מהקבוצה שלך או נמוכה ממנה",
+        "netDisplay": 11779,
+        "diffDisplay": 747,
+        "explanation": "שווי שימוש 4,070 → 2,930 ₪ · +250 ₪ נטו החזר חשמל (מגולם)",
+        "facts": {
+          "kind": "car",
+          "label": "EV3 (2025)",
+          "monthlyCost": 4350,
+          "valueOfUse": 2930,
+          "maintenance": 0,
+          "participation": 300,
+          "participationSource": "catalogue_default",
+          "isFamilyCar": false,
+          "isElectric": true
+        },
+        "breakdown": {
+          "gross": {
+            "value": "18500",
+            "display": 18500
+          },
+          "valueOfUse": {
+            "value": "2930",
+            "display": 2930
+          },
+          "maintenance": {
+            "value": "0",
+            "display": 0
+          },
+          "electricGross": {
+            "value": "439.90849903220130212915714",
+            "display": 440
+          },
+          "taxable": {
+            "value": "21869.90849903220130212915714",
+            "display": 21870
+          },
+          "taxRaw": {
+            "value": "4119.171634699982403660038713",
+            "display": 4119
+          },
+          "credits": {
+            "value": "898.2500",
+            "display": 898
+          },
+          "incomeTax": {
+            "value": "3220.921634699982403660038713",
+            "display": 3221
+          },
+          "nationalInsurance": {
+            "value": "1082.582394932254091149041000",
+            "display": 1083
+          },
+          "health": {
+            "value": "984.7474693999648073200774241",
+            "display": 985
+          },
+          "pension": {
+            "value": "1110.00",
+            "display": 1110
+          },
+          "studyFund": {
+            "value": "462.500",
+            "display": 463
+          },
+          "participation": {
+            "value": "300",
+            "display": 300
+          },
+          "familyShare": {
+            "value": "0",
+            "display": 0
+          },
+          "net": {
+            "value": "11779.15700000000000000000001",
+            "display": 11779
+          }
+        }
+      },
+      {
+        "choice": "waiver",
+        "label": "ויתור - אחזקת רכב 2,000 ₪",
+        "status": "ok",
+        "eligible": true,
+        "reason": "העיסוק מאפשר ויתור",
+        "netDisplay": 14231,
+        "diffDisplay": 3199,
+        "explanation": "בוטל שווי שימוש 4,070 ₪, נוספה אחזקה 2,000 ₪ (חייבת במס) · השתתפות 300 → 0 ₪",
+        "facts": {
+          "kind": "waiver",
+          "label": "ויתור - אחזקת רכב 2,000 ₪",
+          "monthlyCost": null,
+          "valueOfUse": 0,
+          "maintenance": 2000,
+          "participation": 0,
+          "participationSource": null,
+          "isFamilyCar": false,
+          "isElectric": false
+        },
+        "breakdown": {
+          "gross": {
+            "value": "18500",
+            "display": 18500
+          },
+          "valueOfUse": {
+            "value": "0",
+            "display": 0
+          },
+          "maintenance": {
+            "value": "2000",
+            "display": 2000
+          },
+          "electricGross": {
+            "value": "0",
+            "display": 0
+          },
+          "taxable": {
+            "value": "20500",
+            "display": 20500
+          },
+          "taxRaw": {
+            "value": "3694.50",
+            "display": 3695
+          },
+          "credits": {
+            "value": "898.2500",
+            "display": 898
+          },
+          "incomeTax": {
+            "value": "2796.2500",
+            "display": 2796
+          },
+          "nationalInsurance": {
+            "value": "986.6888",
+            "display": 987
+          },
+          "health": {
+            "value": "913.9232",
+            "display": 914
+          },
+          "pension": {
+            "value": "1110.00",
+            "display": 1110
+          },
+          "studyFund": {
+            "value": "462.500",
+            "display": 463
+          },
+          "participation": {
+            "value": "0",
+            "display": 0
+          },
+          "familyShare": {
+            "value": "0",
+            "display": 0
+          },
+          "net": {
+            "value": "14230.6380",
+            "display": 14231
+          }
+        }
+      },
+      {
+        "choice": "CAR-14",
+        "label": "MODEL 3 (2025)",
+        "status": "ineligible",
+        "eligible": false,
+        "reason": "הרכב מקבוצה גבוהה מקבוצת הזכאות שלך",
+        "netDisplay": null,
+        "diffDisplay": null,
+        "explanation": null,
+        "facts": {
+          "kind": "car",
+          "label": "MODEL 3 (2025)",
+          "monthlyCost": 5100,
+          "valueOfUse": 4150,
+          "maintenance": 0,
+          "participation": 500,
+          "participationSource": "catalogue_default",
+          "isFamilyCar": false,
+          "isElectric": true
+        },
+        "breakdown": null
+      }
+    ],
+    "openQuestions": [],
+    "messages": []
+  },
+  "pending": {
+    "id": "00000000-0000-0000-0000-00000000000b",
+    "status": "waiting_for_rep",
+    "stateVersion": 2,
+    "busy": false,
+    "profile": {
+      "group": "ג",
+      "occupation": "מנהל/ת מוצר",
+      "baseSalary": "18500",
+      "commissions": "0",
+      "bonus": "0",
+      "pensionRatePercent": "6",
+      "studyFundRatePercent": "2.5",
+      "creditPoints": "2.75",
+      "childrenUpToMaxAge": 2
+    },
+    "current": {
+      "kind": "catalogue_car",
+      "carId": "CAR-09",
+      "confirmedRegYear": "2025",
+      "participation": "300"
+    },
+    "alternatives": [
+      {
+        "choice": "CAR-10",
+        "participationOverride": null
+      }
+    ],
+    "missingFields": [],
+    "profileConsistency": {
+      "status": "consistent",
+      "tableGroup": "ג"
+    },
+    "groupBudget": 4500,
+    "familyTrackEligible": false,
+    "repContactRequired": false,
+    "today": {
+      "netDisplay": 11032,
+      "breakdown": {
+        "gross": {
+          "value": "18500",
+          "display": 18500
+        },
+        "valueOfUse": {
+          "value": "4070",
+          "display": 4070
+        },
+        "maintenance": {
+          "value": "0",
+          "display": 0
+        },
+        "electricGross": {
+          "value": "0",
+          "display": 0
+        },
+        "taxable": {
+          "value": "22570",
+          "display": 22570
+        },
+        "taxRaw": {
+          "value": "4341.40",
+          "display": 4341
+        },
+        "credits": {
+          "value": "898.2500",
+          "display": 898
+        },
+        "incomeTax": {
+          "value": "3443.1500",
+          "display": 3443
+        },
+        "nationalInsurance": {
+          "value": "1131.5888",
+          "display": 1132
+        },
+        "health": {
+          "value": "1020.9422",
+          "display": 1021
+        },
+        "pension": {
+          "value": "1110.00",
+          "display": 1110
+        },
+        "studyFund": {
+          "value": "462.500",
+          "display": 463
+        },
+        "participation": {
+          "value": "300",
+          "display": 300
+        },
+        "familyShare": {
+          "value": "0",
+          "display": 0
+        },
+        "net": {
+          "value": "11031.8190",
+          "display": 11032
+        }
+      },
+      "facts": {
+        "kind": "car",
+        "label": "COROLLA CROSS (2025)",
+        "monthlyCost": 4300,
+        "valueOfUse": 4070,
+        "maintenance": 0,
+        "participation": 300,
+        "participationSource": "employee",
+        "isFamilyCar": false,
+        "isElectric": false
+      }
+    },
+    "alternativeResults": [
+      {
+        "choice": "CAR-10",
+        "label": "ATTO 3 (2025)",
+        "status": "pending_rep",
+        "eligible": true,
+        "reason": "הרכב מהקבוצה שלך או נמוכה ממנה",
+        "netDisplay": null,
+        "diffDisplay": null,
+        "explanation": null,
+        "facts": {
+          "kind": "car",
+          "label": "ATTO 3 (2025)",
+          "monthlyCost": 4100,
+          "valueOfUse": 3130,
+          "maintenance": 0,
+          "participation": 300,
+          "participationSource": "catalogue_default",
+          "isFamilyCar": false,
+          "isElectric": true
+        },
+        "breakdown": null
+      }
+    ],
+    "openQuestions": [
+      {
+        "id": "00000000-0000-0000-0000-00000000044c",
+        "kind": "participation_amount",
+        "questionText": "העובד/ת מערער/ת על סכום ההשתתפות עבור CAR-10",
+        "status": "open",
+        "createdAt": "2026-01-01T00:00:00Z",
+        "scenario": "alt:CAR-10"
+      }
+    ],
+    "messages": []
+  },
+  "empty": {
+    "id": "00000000-0000-0000-0000-00000000000c",
+    "status": "active",
+    "stateVersion": 0,
+    "busy": false,
+    "profile": {
+      "group": null,
+      "occupation": null,
+      "baseSalary": null,
+      "commissions": null,
+      "bonus": null,
+      "pensionRatePercent": null,
+      "studyFundRatePercent": null,
+      "creditPoints": null,
+      "childrenUpToMaxAge": null
+    },
+    "current": null,
+    "alternatives": [],
+    "missingFields": [
+      "base_salary",
+      "bonus",
+      "commissions",
+      "credit_points",
+      "current_situation",
+      "group",
+      "occupation",
+      "pension_rate_percent",
+      "study_fund_rate_percent"
+    ],
+    "profileConsistency": {
+      "status": "missing",
+      "tableGroup": null
+    },
+    "groupBudget": null,
+    "familyTrackEligible": null,
+    "repContactRequired": false,
+    "today": null,
+    "alternativeResults": [],
+    "openQuestions": [],
+    "messages": []
+  }
+}
