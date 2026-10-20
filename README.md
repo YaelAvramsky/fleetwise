@@ -2,13 +2,16 @@
 
 A Hebrew (RTL) chatbot that tells an employee what happens to their net salary if they switch car, go electric, take the large-family track, or give up the car. See [SPEC.md](SPEC.md) for the full requirements and [PLAN.md](PLAN.md) for the phased implementation plan this repository follows.
 
-**Status:** Phase 6 (Employee screen) — the Hebrew RTL employee web screen now runs on top of
-the agent (Phase 5), persistence/REST (Phase 4), the deterministic engine (Phase 3) and the data
-loaders (Phase 2): a chat with the advisor, an editable profile, a current-car picker (catalogue
-first, then the Tax Authority CSV with narrowing), an alternative picker, and a comparison table
-showing every field SPEC asks for — all values rendered from the backend engine, none computed in
-the browser. `LLM_PROVIDER=scripted` (the default) drives the whole suite with no network call;
-`anthropic` is the live option. The representative screen is Phase 7.
+**Status:** Phase 7 (Representative screen and continuity) — both Hebrew RTL screens now run on
+top of the agent (Phase 5), persistence/REST (Phase 4), the deterministic engine (Phase 3) and the
+data loaders (Phase 2). The employee screen (`/`) has a chat with the advisor, an editable
+profile, a current-car picker (catalogue first, then the Tax Authority CSV with narrowing), an
+alternative picker, and a comparison table showing every field SPEC asks for. The representative
+screen (`/rep`) lists open questions, shows only what each question needs, takes a typed answer per
+question kind, and the employee's conversation resumes from the same point — with the rep's answer
+shown in the chat, the comparison recomputed, and exactly one follow-up. All values are rendered
+from the backend engine, none computed in the browser. `LLM_PROVIDER=scripted` (the default)
+drives the whole suite with no network call; `anthropic` is the live option.
 
 ## Stack
 
@@ -49,6 +52,7 @@ npm --prefix frontend run dev
 
 - Backend: http://localhost:8000/api/health
 - Frontend (employee screen): http://localhost:5173
+- Frontend (representative screen): http://localhost:5173/rep
 
 Run `alembic upgrade head` once first (see "Database and migrations"). The Vite dev server proxies
 `/api` to the backend (`VITE_API_PROXY_TARGET`, default `http://127.0.0.1:8000`). Use the
@@ -71,10 +75,28 @@ search with narrowing, waiver, or no car) and "חלופות להשוואה" (alt
 deterministic endpoints directly, with no LLM involved. The scripted provider only understands
 fixed phrasings like these; free-form Hebrew needs `LLM_PROVIDER=anthropic`.
 
+### Using the representative screen
+
+Open http://localhost:5173/rep (a second tab works) and enter the rep access code —
+`REP_ACCESS_TOKEN` from `.env`, `dev-rep-token` by default. The code is kept in the tab's
+`sessionStorage` only (never in the URL); a wrong code clears it and asks again. The open-questions
+list (oldest first) refreshes every 5 s; the selected question is kept in the URL (`?q=<uuid>`), so
+a refresh restores it. Each question shows only its allow-listed context (no salary data) and a
+form for its kind: an amount (`participation_amount`), a pick of the exact Tax Authority CSV row
+from the matched candidates or a fresh CSV search (`vehicle_identification`), a group and an
+optional occupation from the configured lists (`profile_consistency`), or a written reply
+(`free_text`), each with an optional note for the employee.
+
+To try the SPEC script's escalation, continue the E-001 conversation above with
+`ההשתתפות לא נכונה, זו טעות`: the ATTO 3 column turns "ממתין לתשובת הנציג" (today's net stays
+visible). Answer it on `/rep` with `350` and the note `בתוקף מ-1/1`. Within ~3 s the employee
+tab shows the rep's answer in the chat, the recomputed ATTO 3 net (11,643 ₪, +611 ₪) labelled
+"לפי תשובת הנציג", and one follow-up message.
+
 ## Verifying (the gate command)
 
 ```powershell
-powershell -NoProfile -File scripts\check.ps1 -Phase 6
+powershell -NoProfile -File scripts\check.ps1 -Phase 7
 ```
 
 `check.ps1 -Phase N` runs every check introduced at phase ≤ N, in order, and stops at the first failure. It is the single command that must exit 0 before a phase is considered complete (see `PLAN.md` §14). From `-Phase 4` on, it starts `docker compose up -d db` itself and waits for it to report healthy before running the test suite, so you do not need to start it by hand first (it is still fine to leave it running from the Setup step above).
@@ -90,6 +112,21 @@ Phase 4 adds: Alembic migrations (`backend/alembic/`) against a dedicated `fleet
 Phase 5 adds: unit tests for every agent tool (`app/agent/tools.py`) against the real data files, the output guard (`app/agent/guard.py` — ungrounded numbers and eligibility-verdict phrasing are both rejected) and the message redactor (`app/agent/redaction.py`); scripted end-to-end conversations for all 6 §10 reference employees plus a field-role waiver refusal and an "estimate it for me" refusal, driven through `POST /messages` with no network call (`LLM_PROVIDER=scripted`); a `CONVERSATION_BUSY` (409) test for the turn lease; and an escalation → representative-answer → exactly-one-follow-up test, including the in-process sweeper picking up a continuation a background task never ran (`tests/integration/test_continuation_sweeper.py`, `postgres`-marked).
 
 Phase 6 adds: Vitest + React Testing Library tests for the employee screen — the comparison table for all 6 reference employees (every UIE-02 field: eligibility and reason, cost vs. budget, participation and its source, value of use, electric bonus or maintenance, family share, net, diff, and the two-line explanation), X15 (an electric car today keeps its own bonus: +229), ineligible, refused-waiver, pending-rep and missing-data states, the current-car picker (a catalogue pick, an ambiguous CSV search that saves nothing, an `equivalent_candidates` result saved with every key), the alternative picker, the profile card, chat rendering/busy handling/privacy notice, conversation-ID-in-URL refresh survival, polling, and the employee-number field. The table tests render `frontend/src/test/fixtures/conversations.generated.json`, which is **real API output**: `backend/tests/api/test_ui_fixtures.py` rebuilds every case through the REST API and fails if the committed file differs (regenerate after an intended contract change with `$env:UPDATE_UI_FIXTURES="1"` before running that test, then commit the file). Backend contract tests for the new comparison fields are in `backend/tests/api/test_comparison_contract.py`. The gate also runs `npm run build` (production build).
+
+Phase 7 adds: Vitest + RTL tests for the representative screen — the question list (only open
+questions, oldest first, refreshing on its interval), the answer form for every kind (a negative or
+empty amount is blocked, no submit without a picked vehicle, only the configured groups and the
+occupation table are offered, a non-empty note is required for `free_text`, a server 422 is shown
+next to the field), the page (token prompt and `sessionStorage`, a 401 clears the token, a 409
+shows "השאלה כבר נענתה" and refreshes, the answered state, the context panel rendering only the
+fields it receives, the employee number only when sent) — and for the employee screen reacting to
+an answer (the rep's words in the chat, the `rep_answer` source label, polling while a `free_text`
+question is open). Backend: `backend/tests/api/test_rep_resume_flow.py` drives each structured
+kind end to end through the real agent (scripted provider) and the rep API — the question's
+allow-listed context, the answer, the recomputed comparison with source `rep_answer`, exactly one
+follow-up, and an identical refresh — plus rep API contract tests (`answer`/`answerNote`,
+`scenario`/`answeredAt`, the rep-answer event, X20's `free_text` note, `/api/groups`, and that an
+employee PATCH can never claim a value is the rep's).
 
 ## Configuration
 
