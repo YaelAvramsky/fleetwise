@@ -1,0 +1,4 @@
+# openapi-typescript always writes LF. Pinning the checkout to LF too keeps the
+# file clean after every `npm run gen:api` (scripts\check.ps1 -Phase 4+) on
+# Windows machines with core.autocrlf=true.
+frontend/src/api/types.generated.ts text eol=lf
