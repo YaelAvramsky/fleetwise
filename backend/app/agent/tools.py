@@ -7,9 +7,12 @@ full breakdowns, audit rows and ``rep_contact`` are never built here.
 ``ask_representative`` is the one tool with a real precondition: PLAN.md §5.5
 step 2 requires it to "accept only a kind and target that the deterministic
 layer reported as blocked." ``ToolContext.blocked_evidence`` is the record of
-what this turn's earlier tool calls actually found blocked; a call that does
-not match it is rejected with ``NOT_BLOCKED`` so the model must correct itself
-rather than escalate on a whim.
+what earlier tool calls actually found blocked; a call that does not match it
+is rejected with ``NOT_BLOCKED`` so the model must correct itself rather than
+escalate on a whim. A failed vehicle search is the one blockage that spans
+turns (the employee is asked to narrow first, then escalates in a later
+message), so the orchestrator seeds it from the persisted tool rows via
+:func:`failed_vehicle_search_from_history`.
 """
 
 from __future__ import annotations
@@ -30,6 +33,8 @@ from app.api.state_schemas import (
     CurrentResolvedVehicle,
     CurrentWaiver,
     ProfileState,
+    carry_current_sources,
+    carry_profile_source,
 )
 from app.app_data import AppData
 from app.data.catalogue import filter_catalogue_by_group
@@ -43,9 +48,23 @@ from app.data.vehicle_resolution import (
     resolve_from_catalogue,
     search_vehicles,
 )
-from app.data.vou_csv import VouRow
+from app.data.vou_csv import VehicleNotFound, VouRow
 from app.domain import eligibility as elig
 from app.domain.eligibility import Eligible, ProfileConsistency
+
+# How many CSV rows a vehicle_identification question shows the rep; the rep
+# screen can search the CSV for anything beyond that.
+_MAX_REP_CANDIDATES = 25
+
+_VEHICLE_SEARCH_ARGS = (
+    "manufacturerText",
+    "commercialName",
+    "regYear",
+    "typeCode",
+    "modelDescription",
+    "listPrice",
+    "valueOfUse",
+)
 
 _PROFILE_NUMERIC_FIELDS = (
     "base_salary",
@@ -79,6 +98,10 @@ class ToolContext:
     blocked_evidence: dict[str, bool] = field(default_factory=dict)
     pending_rep_questions: list[PendingRepQuestion] = field(default_factory=list)
     last_vehicle_row: VouRow | None = None
+    # The CSV-search arguments of the latest unresolved current-car search
+    # (ambiguous/not_found); the vehicle_identification question re-runs it to
+    # show the rep the candidate list (UIR-05).
+    failed_vehicle_search: dict[str, Any] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -130,7 +153,7 @@ def _handle_update_profile(args: dict[str, Any], ctx: ToolContext) -> ToolResult
     if patch:
         merged = ctx.state.profile.model_dump()
         merged.update(patch)
-        new_profile = ProfileState.model_validate(merged)
+        new_profile = carry_profile_source(ctx.state.profile, ProfileState.model_validate(merged))
         ctx.state = ConversationState(
             profile=new_profile, current=ctx.state.current, alternatives=ctx.state.alternatives
         )
@@ -201,7 +224,9 @@ def _handle_set_current_situation(args: dict[str, Any], ctx: ToolContext) -> Too
         return _reject({"error": "UNKNOWN_KIND", "message": f"קינד לא מוכר: {kind}"})
 
     candidate_state = ConversationState(
-        profile=ctx.state.profile, current=new_current, alternatives=ctx.state.alternatives
+        profile=ctx.state.profile,
+        current=carry_current_sources(ctx.state.current, new_current),
+        alternatives=ctx.state.alternatives,
     )
     try:
         compute(candidate_state, ctx.app_data)
@@ -209,6 +234,7 @@ def _handle_set_current_situation(args: dict[str, Any], ctx: ToolContext) -> Too
         return _reject({"error": exc.code, "message": exc.message})
 
     ctx.state = candidate_state
+    _clear_vehicle_blockage(ctx)
     return ToolResult(llm_view={"status": "ok", "current": kind})
 
 
@@ -229,6 +255,65 @@ def _row_view(row: VouRow) -> dict[str, Any]:
         "listPrice": row.list_price,
         "valueOfUse": row.value_of_use,
     }
+
+
+def _search_args(args: dict[str, Any]) -> dict[str, Any]:
+    return {k: args[k] for k in _VEHICLE_SEARCH_ARGS if args.get(k) is not None}
+
+
+def _search_candidates(args: dict[str, Any], app_data: AppData) -> list[VouRow]:
+    candidates = search_vehicles(
+        app_data.vou_index,
+        manufacturer_text=args.get("manufacturerText"),
+        commercial_name=args.get("commercialName"),
+        reg_year=args.get("regYear"),
+        type_code=args.get("typeCode"),
+    )
+    return narrow_candidates(
+        candidates,
+        model_description=args.get("modelDescription"),
+        list_price=args.get("listPrice"),
+        value_of_use=args.get("valueOfUse"),
+    )
+
+
+def _mark_vehicle_unresolved(ctx: ToolContext, args: dict[str, Any]) -> None:
+    ctx.blocked_evidence["vehicle_identification"] = True
+    ctx.failed_vehicle_search = args
+
+
+def _clear_vehicle_blockage(ctx: ToolContext) -> None:
+    ctx.blocked_evidence.pop("vehicle_identification", None)
+    ctx.failed_vehicle_search = None
+
+
+def failed_vehicle_search_from_history(
+    records: list[tuple[str, dict[str, Any]]],
+) -> dict[str, Any] | None:
+    """Replays persisted ``(role, content)`` message rows: the search
+    arguments of the latest ``resolve_current_vehicle`` CSV search that came
+    back ambiguous/not_found, unless a later resolution or current-situation
+    write superseded it."""
+    call_args: dict[str, dict[str, Any]] = {}
+    failed: dict[str, Any] | None = None
+    for role, content in records:
+        tool = content.get("tool")
+        if role == "assistant" and tool == "resolve_current_vehicle":
+            call_args[str(content.get("callId"))] = dict(content.get("args") or {})
+        elif role == "tool" and tool == "resolve_current_vehicle":
+            result = content.get("result") or {}
+            args = call_args.get(str(content.get("callId")), {})
+            if result.get("status") in ("ambiguous", "not_found") and not args.get("carId"):
+                failed = _search_args(args)
+            elif result.get("status") in ("resolved", "equivalent_candidates"):
+                failed = None
+        elif (
+            role == "tool"
+            and tool == "set_current_situation"
+            and (content.get("result") or {}).get("status") == "ok"
+        ):
+            failed = None
+    return failed
 
 
 def _handle_resolve_current_vehicle(args: dict[str, Any], ctx: ToolContext) -> ToolResult:
@@ -254,30 +339,20 @@ def _handle_resolve_current_vehicle(args: dict[str, Any], ctx: ToolContext) -> T
                 }
             )
         ctx.last_vehicle_row = resolved.row
+        _clear_vehicle_blockage(ctx)
         return ToolResult(llm_view={"status": "resolved", "candidates": [_row_view(resolved.row)]})
 
-    candidates = search_vehicles(
-        ctx.app_data.vou_index,
-        manufacturer_text=args.get("manufacturerText"),
-        commercial_name=args.get("commercialName"),
-        reg_year=args.get("regYear"),
-        type_code=args.get("typeCode"),
-    )
-    candidates = narrow_candidates(
-        candidates,
-        model_description=args.get("modelDescription"),
-        list_price=args.get("listPrice"),
-        value_of_use=args.get("valueOfUse"),
-    )
-    resolution = resolve_candidates(candidates)
+    resolution = resolve_candidates(_search_candidates(args, ctx.app_data))
 
     if isinstance(resolution, ResolvedVehicle):
         ctx.last_vehicle_row = resolution.row
+        _clear_vehicle_blockage(ctx)
         return ToolResult(
             llm_view={"status": "resolved", "candidates": [_row_view(resolution.row)]}
         )
     if isinstance(resolution, EquivalentCandidates):
         ctx.last_vehicle_row = resolution.candidates[0]
+        _clear_vehicle_blockage(ctx)
         return ToolResult(
             llm_view={
                 "status": "equivalent_candidates",
@@ -288,7 +363,7 @@ def _handle_resolve_current_vehicle(args: dict[str, Any], ctx: ToolContext) -> T
             }
         )
     if isinstance(resolution, AmbiguousVehicle):
-        ctx.blocked_evidence["vehicle_identification"] = True
+        _mark_vehicle_unresolved(ctx, _search_args(args))
         return ToolResult(
             llm_view={
                 "status": "ambiguous",
@@ -298,7 +373,7 @@ def _handle_resolve_current_vehicle(args: dict[str, Any], ctx: ToolContext) -> T
             }
         )
     assert isinstance(resolution, VehicleNotFoundResult)
-    ctx.blocked_evidence["vehicle_identification"] = True
+    _mark_vehicle_unresolved(ctx, _search_args(args))
     return ToolResult(llm_view={"status": "not_found"})
 
 
@@ -442,6 +517,44 @@ def _handle_compare(args: dict[str, Any], ctx: ToolContext) -> ToolResult:
 _IDENTIFYING_KINDS = ("profile_consistency", "vehicle_identification")
 
 
+def _catalogue_label(car_id: str, app_data: AppData) -> str | None:
+    car = next((c for c in app_data.catalogue if c.id == car_id), None)
+    return f"{car.model_name} ({car.reg_year})" if car is not None else None
+
+
+def _current_car_label(ctx: ToolContext) -> str | None:
+    current = ctx.state.current
+    if isinstance(current, CurrentCatalogueCar):
+        return _catalogue_label(current.car_id, ctx.app_data)
+    if isinstance(current, CurrentResolvedVehicle):
+        try:
+            row = ctx.app_data.vou_index.get(
+                str(ctx.app_data.rules.valueOfUse.taxYear),
+                current.reg_year,
+                current.vehicle_type_code,
+                current.manufacturer_code,
+                current.model_code,
+            )
+        except VehicleNotFound:
+            return None
+        return f"{row.commercial_name} ({row.reg_year})"
+    return None
+
+
+def _vehicle_question_context(ctx: ToolContext) -> dict[str, Any]:
+    """UIR-05 allow-list for vehicle_identification: what the employee said
+    (make/model text and year) plus the CSV candidates it matched."""
+    search = ctx.failed_vehicle_search or {}
+    candidates = _search_candidates(search, ctx.app_data) if search else []
+    return {
+        "scenario": "today",
+        "statedName": search.get("commercialName") or search.get("manufacturerText"),
+        "statedRegYear": search.get("regYear"),
+        "candidateCount": len(candidates),
+        "candidates": [_row_view(r) for r in candidates[:_MAX_REP_CANDIDATES]],
+    }
+
+
 def _handle_ask_representative(args: dict[str, Any], ctx: ToolContext) -> ToolResult:
     kind = str(args.get("kind", ""))
     target = args.get("target")
@@ -467,12 +580,21 @@ def _handle_ask_representative(args: dict[str, Any], ctx: ToolContext) -> ToolRe
         if scenario == "today":
             result = compute(ctx.state, ctx.app_data)
             blocked = "current_participation" in result.missing
-            context = {"scenario": "today"}
+            context = {
+                "scenario": "today",
+                "carLabel": _current_car_label(ctx),
+                "group": ctx.state.profile.group,
+            }
             question_text = "חסרה השתתפות העובד/ת ברכב הנוכחי"
         elif isinstance(scenario, str) and scenario.startswith("alt:"):
             choice = scenario.removeprefix("alt:")
             blocked = any(a.choice == choice for a in ctx.state.alternatives)
-            context = {"scenario": scenario, "choice": choice}
+            context = {
+                "scenario": scenario,
+                "choice": choice,
+                "carLabel": _catalogue_label(choice, ctx.app_data),
+                "group": ctx.state.profile.group,
+            }
             question_text = f"העובד/ת מערער/ת על סכום ההשתתפות עבור {choice}"
         if not blocked:
             return _reject(
@@ -485,7 +607,7 @@ def _handle_ask_representative(args: dict[str, Any], ctx: ToolContext) -> ToolRe
             return _reject(
                 {"error": "NOT_BLOCKED", "message": "לא בוצע ניסיון זיהוי רכב שנכשל בשיחה הזו"}
             )
-        context = {"scenario": target.get("scenario", "today")}
+        context = _vehicle_question_context(ctx)
         question_text = "זיהוי רכב לא הושלם - נדרש אימות נציג"
 
     elif kind == "profile_consistency":

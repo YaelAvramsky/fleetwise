@@ -32,7 +32,12 @@ from app.api.schemas import (
     ScenarioFactsResponse,
     TodayResponse,
 )
-from app.api.state_schemas import ConversationState
+from app.api.state_schemas import (
+    ConversationState,
+    ProfileState,
+    carry_current_sources,
+    carry_profile_source,
+)
 from app.app_data import AppData
 from app.persistence.orm import Conversation, Message, RepQuestion
 from app.persistence.repositories import (
@@ -218,14 +223,14 @@ def _merge_profile_patch(
     new_profile = state.profile
     if patch.profile is not None:
         merged = new_profile.model_dump()
-        merged.update(patch.profile.model_dump(exclude_unset=True))
-        new_profile = type(new_profile).model_validate(merged)
+        merged.update(patch.profile.model_dump(exclude_unset=True, exclude={"group_source"}))
+        new_profile = carry_profile_source(state.profile, ProfileState.model_validate(merged))
 
     new_current = state.current
     if patch.clearCurrent:
         new_current = None
     elif patch.current is not None:
-        new_current = patch.current
+        new_current = carry_current_sources(state.current, patch.current)
 
     return ConversationState(
         profile=new_profile, current=new_current, alternatives=state.alternatives

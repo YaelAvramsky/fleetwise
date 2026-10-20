@@ -133,6 +133,7 @@ class RepQuestionSummary(BaseModel):
     # The target scenario ("today" / "alt:CAR-10"), so the UI can mark which
     # comparison column is waiting on the rep; null for free_text.
     scenario: str | None = None
+    answeredAt: datetime | None = None
 
 
 class MessageResponse(BaseModel):
@@ -255,6 +256,15 @@ class RepQuestionDetailResponse(BaseModel):
     # UIR-05: only the two kinds that need identification ever carry this -
     # never participation_amount or free_text.
     repContact: dict[str, object] | None = None
+    scenario: str | None = None
+    # The rep's own validated answer and note, for the answered-state view.
+    answer: dict[str, object] | None = None
+    answerNote: str | None = None
+
+
+class GroupResponse(BaseModel):
+    name: str
+    budget: int
 
 
 class RepAnswerRequest(BaseModel):

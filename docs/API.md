@@ -47,7 +47,7 @@ pure re-derivation from stored state. 200 or 404 `CONVERSATION_NOT_FOUND`.
   "status": "active" | "waiting_for_rep",       // derived fresh every read from open blocking rep questions (free_text never blocks)
   "stateVersion": 0,                              // optimistic-lock version (PER-05)
   "busy": false,                                  // a turn/continuation holds the lease (PER-05)
-  "profile": { "group": null, "occupation": null, "baseSalary": null, "commissions": null,
+  "profile": { "group": null, "occupation": null, "groupSource": "employee", "baseSalary": null, "commissions": null,
                "bonus": null, "pensionRatePercent": null, "studyFundRatePercent": null,
                "creditPoints": null, "childrenUpToMaxAge": null },
   "current": null,                                // or one of the four shapes under "Current situation" below
@@ -77,8 +77,18 @@ waiting on the representative (`null` for `free_text`).
 
 Each entry: `{ "id", "role": "user"|"assistant"|"tool"|"event", "content": {...}, "createdAt",
 "continuationFor": "uuid"|null }`. A chat UI renders `user`/`assistant` rows by `content.text`;
-`tool` rows (`{"tool", "callId", "result"}`) and `event` rows (a deterministic system note, e.g. a
-representative's answer) are for debugging/audit, not meant to be shown to the employee verbatim.
+`tool` rows (`{"tool", "callId", "result"}`) and plain `event` rows (a deterministic system note,
+e.g. the recompute summary the follow-up is written from) are for debugging/audit, not meant to be
+shown to the employee verbatim.
+
+The one exception is the **rep-answer event**, appended in the same transaction that records a
+representative's answer (PLAN.md §5.5 step 3, X20): `role: "event"`, `content: { "type":
+"rep_answer", "questionId", "kind", "text" }`. `text` is a deterministic Hebrew line built from the
+validated answer (`describe_rep_answer` in `app/domain/rep_answers.py`), e.g. `"סכום ההשתתפות: 350 ₪ ·
+הערה: בתוקף מ-1/1"`; for `free_text` it is the rep's note verbatim. The employee screen shows it as
+the representative's own words. It is the only way a `free_text` note reaches the employee (a
+`free_text` answer owes no LLM follow-up). When replayed to the LLM it is prefixed
+`[תשובת הנציג/ה]`, so the model never reads it as the employee's words.
 `continuationFor` is set only on the one follow-up message answering a given representative
 question (AGENT-07) — the `messages.continuation_for` column's UNIQUE index guarantees at most one
 such row per question even under a retry race (PER-05).
@@ -138,12 +148,21 @@ One of, discriminated by `kind`:
 
 | kind | Fields | Meaning |
 |---|---|---|
-| `catalogue_car` | `carId`, `confirmedRegYear`, `participation?` | DATA-11 step 1: a catalogue pick, accepted only if `confirmedRegYear` matches the catalogue row |
-| `resolved_vehicle` | `regYear`, `vehicleTypeCode`, `manufacturerCode`, `modelCode`, `participation?`, `equivalentKeys?` | A non-catalogue car resolved via `/api/vehicles/search`. The key fields name the CSV row the calculation reads; `equivalentKeys` (default `[]`) lists the other rows of an `equivalent_candidates` result (Q5(i)), so the "several matching vehicles" uncertainty is stored, not collapsed. Every listed key must exist in the CSV (422 `VEHICLE_NOT_FOUND`) and agree with the main key on value of use and drive code (422 `EQUIVALENT_KEYS_DIFFER`) |
+| `catalogue_car` | `carId`, `confirmedRegYear`, `participation?`, `participationSource?` | DATA-11 step 1: a catalogue pick, accepted only if `confirmedRegYear` matches the catalogue row |
+| `resolved_vehicle` | `regYear`, `vehicleTypeCode`, `manufacturerCode`, `modelCode`, `participation?`, `participationSource?`, `equivalentKeys?`, `identificationSource?` | A non-catalogue car resolved via `/api/vehicles/search`. The key fields name the CSV row the calculation reads; `equivalentKeys` (default `[]`) lists the other rows of an `equivalent_candidates` result (Q5(i)), so the "several matching vehicles" uncertainty is stored, not collapsed. Every listed key must exist in the CSV (422 `VEHICLE_NOT_FOUND`) and agree with the main key on value of use and drive code (422 `EQUIVALENT_KEYS_DIFFER`) |
 | `waiver` | `maintenance` | A stated car-waiver maintenance amount (today only; an alternative waiver always uses the occupation table amount, BR-09) |
 | `no_car` | — | No company car and no waiver |
 
 The `kind` values are snake_case on the wire; only field names are camelCase.
+
+**Value sources (UIR-02).** `profile.groupSource`, `current.participationSource` and
+`current.identificationSource` (`resolved_vehicle` only) are `"employee"` or `"rep_answer"` and
+say who supplied the value. Only `POST /api/rep/questions/{id}/answer` ever sets `"rep_answer"`.
+They are server-owned: a client may send them back (e.g. re-saving the `current` object it
+received), but they are ignored on input. On every employee/agent write a rep label survives only
+while the value it labels is unchanged (same group+occupation; same car and participation amount;
+same CSV key) and otherwise becomes `"employee"`, so an employee can never mark their own value as
+the representative's. Today's `facts.participationSource` reflects `current.participationSource`.
 
 `participation` omitted/`null` on a car means "not yet stated" — surfaces as `currentParticipation`
 in `missingFields` and blocks `today` from being computed.
@@ -216,6 +235,12 @@ Without `group`: the full 20-car catalogue. With `group`: only cars in that grou
 `id, group, manufacturerName, modelName, modelDescription, regYear, drive, listPrice, valueOfUse,
 companyCost, employeeParticipationDefault, isFamilyCar`.
 
+### `GET /api/groups`
+
+The eligibility groups in `rules.groupOrder` with their budgets: `[{ "name": "א", "budget": 3500 },
+...]`. The representative screen offers exactly these in a `profile_consistency` answer (the same
+list the answer endpoint validates against).
+
 ### `GET /api/occupations`
 
 The 14-row table: `name, group, carMandatory, waiverAllowed, maintenanceAmount` (`null` when
@@ -247,22 +272,44 @@ matching vehicles, same calculation," never silently collapse it into one confir
 
 Every route below requires `X-Rep-Token`; its absence or mismatch is 401 `UNAUTHORIZED`.
 
-`ask_representative` (the tool that creates a `RepQuestion` row) is part of the agent built in
-Phase 5. This phase's contract is: whatever creates a row with a given `kind` and `target`, these
-endpoints answer it deterministically and correctly, and the representative never sees more than
-UIR-05's allow-list.
+Rows are created only by the agent's `ask_representative` tool. The contract here: whatever row
+exists with a given `kind` and `target`, these endpoints answer it deterministically and
+correctly, and the representative never sees more than UIR-05's allow-list. The representative UI
+(`/rep` in the frontend) is a thin client over exactly these three routes plus the public
+`/api/groups`, `/api/occupations` and `/api/vehicles/search`.
 
 ### `GET /api/rep/questions?status=open`
 
-Lists questions (default `status=open`). Each: `id, kind, questionText, status, createdAt`.
+Lists questions (default `status=open`; `status` must be `open`, `answered` or `cancelled`,
+otherwise 422), ordered by `createdAt`. Each: `id, kind, questionText, status, createdAt,
+scenario, answeredAt` (`scenario` is the target, e.g. `"today"` / `"alt:CAR-10"`, null for
+`free_text` and `profile_consistency`).
 
 ### `GET /api/rep/questions/{id}`
 
 Full detail: `id, conversationId, kind, context, questionText, status, createdAt, answeredAt,
-repContact`. `context` is whatever allow-listed fields the question was created with (UIR-05) —
-this endpoint never joins in anything else (no salary data). `repContact` (Q2's employee number)
-is populated *only* for `kind` in `{profile_consistency, vehicle_identification}` — `null` for
-`participation_amount` and `free_text` even if the employee set one.
+repContact, scenario, answer, answerNote`. `answer`/`answerNote` are the rep's own validated answer
+and note (`null` while open), for the answered-state view. `context` is whatever allow-listed
+fields the question was created with (UIR-05) — this endpoint never joins in anything else (no
+salary data). `repContact` (Q2's employee number) is populated *only* for `kind` in
+`{profile_consistency, vehicle_identification}` — `null` for `participation_amount` and
+`free_text` even if the employee set one.
+
+`context` allow-list per kind (built by the agent's `ask_representative` tool):
+
+| kind | `context` keys |
+|---|---|
+| `participation_amount` | `scenario` (`"today"` or `"alt:<choice>"`), `choice` (alternatives only), `carLabel`, `group` |
+| `vehicle_identification` | `scenario`, `statedName` (the make/model text the employee gave), `statedRegYear`, `candidateCount`, `candidates` (up to 25 CSV rows the search matched, same shape as `/api/vehicles/search` candidates) |
+| `profile_consistency` | `statedGroup`, `statedOccupation`, `tableGroup` |
+| `free_text` | none — the question text is the agent's note |
+
+A `vehicle_identification` question is allowed once a current-car CSV search came back
+`ambiguous`/`not_found` and no later resolution or current-situation write superseded it — in the
+same turn *or an earlier one* (the employee is first asked to narrow, and escalates in a later
+message). The orchestrator replays the persisted tool rows to find that search
+(`failed_vehicle_search_from_history` in `app/agent/tools.py`) and re-runs it to list the
+candidates.
 
 ### `POST /api/rep/questions/{id}/answer`
 
@@ -275,10 +322,12 @@ Body: `{ "kind": "<must match the question's own kind>", "answer": { ...kind-spe
 | `profile_consistency` | `{ "group": "ג", "occupation": "מנהל/ת מוצר" | null }` — `group` must be in `groupOrder`, `occupation` (if given) must be in the table |
 | `free_text` | `{ "note": "..." }` (non-empty); never changes any engine input |
 
-On success (200): the question is marked `answered` (a second attempt is 409
-`REP_QUESTION_ALREADY_ANSWERED` — exactly one of two concurrent answers wins this race, PER-05),
-and — unless the kind is `free_text` — the conversation's state is updated at the question's
-`target` and recomputed in the same request. 422 for a wrong-kind payload (`WRONG_QUESTION_KIND`),
+On success (200, body: the answered `RepQuestionDetailResponse`): the question is marked
+`answered` (a second attempt is 409 `REP_QUESTION_ALREADY_ANSWERED` — exactly one of two
+concurrent answers wins this race, PER-05), a rep-answer event is appended to the conversation
+(see "Messages"), and — unless the kind is `free_text` — the conversation's state is updated at
+the question's `target` with source `rep_answer` and recomputed in the same request; the one LLM
+follow-up then runs as a background task (sweeper-retried, PER-05). 422 for a wrong-kind payload (`WRONG_QUESTION_KIND`),
 an out-of-range amount, an unknown CSV key (`VEHICLE_NOT_FOUND`), an unknown group
 (`UNKNOWN_GROUP`) or occupation (`UNKNOWN_OCCUPATION`), or an empty free-text note. 404 if the
 question does not exist.
@@ -300,10 +349,11 @@ development, Vite proxies `/api` to the backend (`VITE_API_PROXY_TARGET`, defaul
 `http://127.0.0.1:8000`), so the client uses relative URLs; set `VITE_API_BASE_URL` to call a
 backend on another origin instead (it must then be listed in `CORS_ORIGINS`).
 
-## What is deliberately not here yet (Phase 7+)
+`repApi` in the same file covers the three `/api/rep/*` routes; every call takes the rep token and
+sends it as `X-Rep-Token`. The representative screen is served at `/rep` by the same frontend.
 
-- The representative UI screen (Phase 7). The employee screen (Phase 6) is built on the endpoints
-  above.
+## What is deliberately not here
+
 - An endpoint to *create* a rep question directly — `ask_representative` is a tool the agent calls
   internally, gated on a deterministically-detected blocked state, not a public HTTP action in its
   own right.

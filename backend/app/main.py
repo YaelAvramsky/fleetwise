@@ -12,6 +12,7 @@ from app.agent.sweeper import sweep_once
 from app.api.errors import register_error_handlers
 from app.api.routers import catalogue as catalogue_router
 from app.api.routers import conversations as conversations_router
+from app.api.routers import groups as groups_router
 from app.api.routers import occupations as occupations_router
 from app.api.routers import rep as rep_router
 from app.api.routers import vehicles as vehicles_router
@@ -85,6 +86,7 @@ def create_app(*, database_url: str | None = None) -> FastAPI:
     app.include_router(conversations_router.router)
     app.include_router(catalogue_router.router)
     app.include_router(occupations_router.router)
+    app.include_router(groups_router.router)
     app.include_router(vehicles_router.router)
     app.include_router(rep_router.router)
 

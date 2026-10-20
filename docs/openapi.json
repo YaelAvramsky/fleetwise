@@ -364,6 +364,31 @@
         }
       }
     },
+    "/api/groups": {
+      "get": {
+        "tags": [
+          "groups"
+        ],
+        "summary": "List Groups",
+        "operationId": "list_groups_api_groups_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/GroupResponse"
+                  },
+                  "type": "array",
+                  "title": "Response List Groups Api Groups Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/vehicles/value-of-use": {
       "get": {
         "tags": [
@@ -575,14 +600,12 @@
             "in": "query",
             "required": false,
             "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
+              "enum": [
+                "open",
+                "answered",
+                "cancelled"
               ],
+              "type": "string",
               "default": "open",
               "title": "Status"
             }
@@ -1293,6 +1316,14 @@
               }
             ],
             "title": "Participation"
+          },
+          "participationSource": {
+            "type": "string",
+            "enum": [
+              "employee",
+              "rep_answer"
+            ],
+            "title": "Participationsource"
           }
         },
         "additionalProperties": false,
@@ -1331,6 +1362,14 @@
               }
             ],
             "title": "Participation"
+          },
+          "participationSource": {
+            "type": "string",
+            "enum": [
+              "employee",
+              "rep_answer"
+            ],
+            "title": "Participationsource"
           }
         },
         "additionalProperties": false,
@@ -1394,12 +1433,28 @@
             ],
             "title": "Participation"
           },
+          "participationSource": {
+            "type": "string",
+            "enum": [
+              "employee",
+              "rep_answer"
+            ],
+            "title": "Participationsource"
+          },
           "equivalentKeys": {
             "items": {
               "$ref": "#/components/schemas/VehicleKey"
             },
             "type": "array",
             "title": "Equivalentkeys"
+          },
+          "identificationSource": {
+            "type": "string",
+            "enum": [
+              "employee",
+              "rep_answer"
+            ],
+            "title": "Identificationsource"
           }
         },
         "additionalProperties": false,
@@ -1448,12 +1503,28 @@
             ],
             "title": "Participation"
           },
+          "participationSource": {
+            "type": "string",
+            "enum": [
+              "employee",
+              "rep_answer"
+            ],
+            "title": "Participationsource"
+          },
           "equivalentKeys": {
             "items": {
               "$ref": "#/components/schemas/VehicleKey"
             },
             "type": "array",
             "title": "Equivalentkeys"
+          },
+          "identificationSource": {
+            "type": "string",
+            "enum": [
+              "employee",
+              "rep_answer"
+            ],
+            "title": "Identificationsource"
           }
         },
         "additionalProperties": false,
@@ -1514,6 +1585,24 @@
           "maintenance"
         ],
         "title": "CurrentWaiver"
+      },
+      "GroupResponse": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "budget": {
+            "type": "integer",
+            "title": "Budget"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "budget"
+        ],
+        "title": "GroupResponse"
       },
       "HTTPValidationError": {
         "properties": {
@@ -1756,6 +1845,14 @@
             ],
             "title": "Occupation"
           },
+          "groupSource": {
+            "type": "string",
+            "enum": [
+              "employee",
+              "rep_answer"
+            ],
+            "title": "Groupsource"
+          },
           "baseSalary": {
             "anyOf": [
               {
@@ -1864,7 +1961,7 @@
         "additionalProperties": false,
         "type": "object",
         "title": "ProfileState",
-        "description": "UIE-05/AGENT-10: every field is optional while the agent/employee is\nstill filling it in; ``missing_fields`` (domain) says what is still open."
+        "description": "UIE-05/AGENT-10: every field is optional while the agent/employee is\nstill filling it in; ``missing_fields`` (domain) says what is still open.\n``group_source`` covers the group/occupation pair a ``profile_consistency``\nanswer confirms."
       },
       "ProfileState-Output": {
         "properties": {
@@ -1890,6 +1987,14 @@
             ],
             "title": "Occupation"
           },
+          "groupSource": {
+            "type": "string",
+            "enum": [
+              "employee",
+              "rep_answer"
+            ],
+            "title": "Groupsource"
+          },
           "baseSalary": {
             "anyOf": [
               {
@@ -1972,7 +2077,7 @@
         "additionalProperties": false,
         "type": "object",
         "title": "ProfileState",
-        "description": "UIE-05/AGENT-10: every field is optional while the agent/employee is\nstill filling it in; ``missing_fields`` (domain) says what is still open."
+        "description": "UIE-05/AGENT-10: every field is optional while the agent/employee is\nstill filling it in; ``missing_fields`` (domain) says what is still open.\n``group_source`` covers the group/occupation pair a ``profile_consistency``\nanswer confirms."
       },
       "RepAnswerRequest": {
         "properties": {
@@ -2081,6 +2186,39 @@
               }
             ],
             "title": "Repcontact"
+          },
+          "scenario": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scenario"
+          },
+          "answer": {
+            "anyOf": [
+              {
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Answer"
+          },
+          "answerNote": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Answernote"
           }
         },
         "type": "object",
@@ -2130,6 +2268,18 @@
               }
             ],
             "title": "Scenario"
+          },
+          "answeredAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Answeredat"
           }
         },
         "type": "object",

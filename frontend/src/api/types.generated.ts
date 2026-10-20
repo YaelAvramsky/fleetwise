@@ -150,6 +150,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/groups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Groups */
+        get: operations["list_groups_api_groups_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/vehicles/value-of-use": {
         parameters: {
             query?: never;
@@ -409,6 +426,11 @@ export interface components {
             confirmedRegYear: string;
             /** Participation */
             participation?: number | string | null;
+            /**
+             * Participationsource
+             * @enum {string}
+             */
+            participationSource?: "employee" | "rep_answer";
         };
         /**
          * CurrentCatalogueCar
@@ -427,6 +449,11 @@ export interface components {
             confirmedRegYear: string;
             /** Participation */
             participation?: string | null;
+            /**
+             * Participationsource
+             * @enum {string}
+             */
+            participationSource?: "employee" | "rep_answer";
         };
         /** CurrentNoCar */
         CurrentNoCar: {
@@ -461,8 +488,18 @@ export interface components {
             modelCode: string;
             /** Participation */
             participation?: number | string | null;
+            /**
+             * Participationsource
+             * @enum {string}
+             */
+            participationSource?: "employee" | "rep_answer";
             /** Equivalentkeys */
             equivalentKeys?: components["schemas"]["VehicleKey"][];
+            /**
+             * Identificationsource
+             * @enum {string}
+             */
+            identificationSource?: "employee" | "rep_answer";
         };
         /**
          * CurrentResolvedVehicle
@@ -489,8 +526,18 @@ export interface components {
             modelCode: string;
             /** Participation */
             participation?: string | null;
+            /**
+             * Participationsource
+             * @enum {string}
+             */
+            participationSource?: "employee" | "rep_answer";
             /** Equivalentkeys */
             equivalentKeys?: components["schemas"]["VehicleKey"][];
+            /**
+             * Identificationsource
+             * @enum {string}
+             */
+            identificationSource?: "employee" | "rep_answer";
         };
         /** CurrentWaiver */
         "CurrentWaiver-Input": {
@@ -511,6 +558,13 @@ export interface components {
             kind: "waiver";
             /** Maintenance */
             maintenance: string;
+        };
+        /** GroupResponse */
+        GroupResponse: {
+            /** Name */
+            name: string;
+            /** Budget */
+            budget: number;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -597,12 +651,19 @@ export interface components {
          * ProfileState
          * @description UIE-05/AGENT-10: every field is optional while the agent/employee is
          *     still filling it in; ``missing_fields`` (domain) says what is still open.
+         *     ``group_source`` covers the group/occupation pair a ``profile_consistency``
+         *     answer confirms.
          */
         "ProfileState-Input": {
             /** Group */
             group?: string | null;
             /** Occupation */
             occupation?: string | null;
+            /**
+             * Groupsource
+             * @enum {string}
+             */
+            groupSource?: "employee" | "rep_answer";
             /** Basesalary */
             baseSalary?: number | string | null;
             /** Commissions */
@@ -622,12 +683,19 @@ export interface components {
          * ProfileState
          * @description UIE-05/AGENT-10: every field is optional while the agent/employee is
          *     still filling it in; ``missing_fields`` (domain) says what is still open.
+         *     ``group_source`` covers the group/occupation pair a ``profile_consistency``
+         *     answer confirms.
          */
         "ProfileState-Output": {
             /** Group */
             group?: string | null;
             /** Occupation */
             occupation?: string | null;
+            /**
+             * Groupsource
+             * @enum {string}
+             */
+            groupSource?: "employee" | "rep_answer";
             /** Basesalary */
             baseSalary?: string | null;
             /** Commissions */
@@ -695,6 +763,12 @@ export interface components {
             answeredAt: string | null;
             /** Repcontact */
             repContact?: Record<string, never> | null;
+            /** Scenario */
+            scenario?: string | null;
+            /** Answer */
+            answer?: Record<string, never> | null;
+            /** Answernote */
+            answerNote?: string | null;
         };
         /** RepQuestionSummary */
         RepQuestionSummary: {
@@ -716,6 +790,8 @@ export interface components {
             createdAt: string;
             /** Scenario */
             scenario?: string | null;
+            /** Answeredat */
+            answeredAt?: string | null;
         };
         /**
          * ScenarioFactsResponse
@@ -1057,6 +1133,26 @@ export interface operations {
             };
         };
     };
+    list_groups_api_groups_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GroupResponse"][];
+                };
+            };
+        };
+    };
     get_value_of_use_api_vehicles_value_of_use_get: {
         parameters: {
             query: {
@@ -1130,7 +1226,7 @@ export interface operations {
     list_questions_api_rep_questions_get: {
         parameters: {
             query?: {
-                status?: string | null;
+                status?: "open" | "answered" | "cancelled";
             };
             header?: {
                 "x-rep-token"?: string | null;

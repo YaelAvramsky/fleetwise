@@ -354,3 +354,167 @@ def test_rep_contact_shown_only_for_identifying_kinds(
         f"/api/rep/questions/{vehicle_question_id}", headers={"X-Rep-Token": "dev-rep-token"}
     ).json()
     assert vehicle_detail["repContact"] == {"employeeNumber": "999888777"}
+
+
+def test_list_rejects_an_unknown_status_filter(client: TestClient) -> None:
+    response = client.get(
+        "/api/rep/questions",
+        params={"status": "whatever"},
+        headers={"X-Rep-Token": "dev-rep-token"},
+    )
+    assert response.status_code == 422
+
+
+def test_answered_question_exposes_its_answer_note_and_scenario(
+    client: TestClient, db_session: Session
+) -> None:
+    conv_id = _create_conversation_with_noa_profile(client, db_session)
+    question_id = _create_question(
+        db_session,
+        conversation_id=conv_id,
+        kind="participation_amount",
+        target={"scenario": "today", "field": "participation"},
+    )
+    open_detail = client.get(
+        f"/api/rep/questions/{question_id}", headers={"X-Rep-Token": "dev-rep-token"}
+    ).json()
+    assert (open_detail["answer"], open_detail["answerNote"]) == (None, None)
+    assert open_detail["scenario"] == "today"
+
+    client.post(
+        f"/api/rep/questions/{question_id}/answer",
+        json={"kind": "participation_amount", "answer": {"amount": "300"}, "note": "בתוקף מ-1/1"},
+        headers={"X-Rep-Token": "dev-rep-token"},
+    )
+    detail = client.get(
+        f"/api/rep/questions/{question_id}", headers={"X-Rep-Token": "dev-rep-token"}
+    ).json()
+    assert detail["status"] == "answered"
+    assert detail["answer"]["amount"] == "300"
+    assert detail["answerNote"] == "בתוקף מ-1/1"
+
+    answered = client.get(
+        "/api/rep/questions",
+        params={"status": "answered"},
+        headers={"X-Rep-Token": "dev-rep-token"},
+    ).json()
+    row = next(q for q in answered if q["id"] == question_id)
+    assert row["scenario"] == "today"
+    assert row["answeredAt"] is not None
+
+
+def test_today_participation_answer_is_labelled_rep_answer(
+    client: TestClient, db_session: Session
+) -> None:
+    conv_id = _create_conversation_with_noa_profile(client, db_session)
+    question_id = _create_question(
+        db_session,
+        conversation_id=conv_id,
+        kind="participation_amount",
+        target={"scenario": "today", "field": "participation"},
+    )
+    client.post(
+        f"/api/rep/questions/{question_id}/answer",
+        json={"kind": "participation_amount", "answer": {"amount": "300"}},
+        headers={"X-Rep-Token": "dev-rep-token"},
+    )
+    after = client.get(f"/api/conversations/{conv_id}").json()
+    assert after["current"]["participationSource"] == "rep_answer"
+    assert after["today"]["facts"]["participationSource"] == "rep_answer"
+
+    # Re-saving the same car and amount keeps the label; a new amount is the employee's.
+    same = client.patch(
+        f"/api/conversations/{conv_id}/profile", json={"current": after["current"]}
+    ).json()
+    assert same["current"]["participationSource"] == "rep_answer"
+    changed = client.patch(
+        f"/api/conversations/{conv_id}/profile",
+        json={"current": {**after["current"], "participation": "350"}},
+    ).json()
+    assert changed["current"]["participationSource"] == "employee"
+
+
+def test_employee_patch_cannot_claim_a_rep_answer(client: TestClient, db_session: Session) -> None:
+    conv_id = _create_conversation_with_noa_profile(client, db_session)
+    body = client.patch(
+        f"/api/conversations/{conv_id}/profile",
+        json={
+            "profile": {"group": "ג", "groupSource": "rep_answer"},
+            "current": {**NOA_CURRENT, "participationSource": "rep_answer"},
+        },
+    ).json()
+    assert body["profile"]["groupSource"] == "employee"
+    assert body["current"]["participationSource"] == "employee"
+    assert body["today"]["facts"]["participationSource"] == "employee"
+
+
+def test_free_text_note_reaches_the_employee_verbatim(
+    client: TestClient, db_session: Session
+) -> None:
+    """X20: the note is shown to the employee; comparison and status unchanged."""
+    conv_id = _create_conversation_with_noa_profile(client, db_session)
+    question_id = _create_question(
+        db_session, conversation_id=conv_id, kind="free_text", target=None
+    )
+    client.post(
+        f"/api/rep/questions/{question_id}/answer",
+        json={"kind": "free_text", "answer": {}, "note": "הרכב החדש יגיע בעוד חודש"},
+        headers={"X-Rep-Token": "dev-rep-token"},
+    )
+    after = client.get(f"/api/conversations/{conv_id}").json()
+    events = [m for m in after["messages"] if m["content"].get("type") == "rep_answer"]
+    assert len(events) == 1
+    assert events[0]["role"] == "event"
+    assert events[0]["content"] == {
+        "type": "rep_answer",
+        "questionId": question_id,
+        "kind": "free_text",
+        "text": "הרכב החדש יגיע בעוד חודש",
+    }
+    assert after["status"] == "active"
+    assert after["busy"] is False  # free_text owes no LLM follow-up
+    assert not any(m["continuationFor"] for m in after["messages"])
+
+
+def test_a_rejected_answer_appends_no_event(client: TestClient, db_session: Session) -> None:
+    conv_id = _create_conversation_with_noa_profile(client, db_session)
+    question_id = _create_question(
+        db_session,
+        conversation_id=conv_id,
+        kind="participation_amount",
+        target={"scenario": "today", "field": "participation"},
+    )
+    headers = {"X-Rep-Token": "dev-rep-token"}
+    url = f"/api/rep/questions/{question_id}/answer"
+    assert (
+        client.post(
+            url, json={"kind": "participation_amount", "answer": {"amount": "-1"}}, headers=headers
+        ).status_code
+        == 422
+    )
+    assert (
+        client.post(
+            url, json={"kind": "participation_amount", "answer": {"amount": "300"}}, headers=headers
+        ).status_code
+        == 200
+    )
+    assert (
+        client.post(
+            url, json={"kind": "participation_amount", "answer": {"amount": "400"}}, headers=headers
+        ).status_code
+        == 409
+    )
+    after = client.get(f"/api/conversations/{conv_id}").json()
+    events = [m for m in after["messages"] if m["content"].get("type") == "rep_answer"]
+    assert [e["content"]["text"] for e in events] == ["סכום ההשתתפות: 300 ₪"]
+
+
+def test_groups_endpoint_lists_group_order_with_budgets(app_client: TestClient) -> None:
+    response = app_client.get("/api/groups")
+    assert response.status_code == 200
+    assert response.json() == [
+        {"name": "א", "budget": 3500},
+        {"name": "ב", "budget": 3700},
+        {"name": "ג", "budget": 4500},
+        {"name": "ד", "budget": 5200},
+    ]

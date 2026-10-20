@@ -142,6 +142,10 @@ export function ProfileCard({ profile, consistency, occupations, disabled, onSav
         </p>
       )}
 
+      {profile.groupSource === 'rep_answer' && (
+        <p className="notice notice-ok">{he.profile.confirmedByRep}</p>
+      )}
+
       {!editing ? (
         <dl className="profile-values">
           {(['group', 'occupation', ...NUMERIC_FIELDS] as const).map((field) => (

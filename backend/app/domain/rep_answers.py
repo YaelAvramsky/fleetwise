@@ -15,6 +15,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from app.data.occupations import Occupation
 from app.data.vou_csv import VouCsvIndex, VouRow
+from app.domain.money import to_display
 
 # UIR-02's own sanity bound on a representative-entered amount - not a
 # configurable business figure, so it is not read from rules.json.
@@ -138,3 +139,24 @@ def apply_rep_answer(
         return NoteOnly(note=answer.note)
 
     raise TypeError(f"Unknown rep answer type: {answer!r}")
+
+
+def describe_rep_answer(resolved: ApplyResult, note: str | None = None) -> str:
+    """The employee-facing Hebrew line for a rep answer (§5.5 step 3: shown
+    verbatim, marked as the rep's). Built only from the validated answer and
+    the CSV row it resolved to - never from free LLM text."""
+    if isinstance(resolved, NoteOnly):
+        return resolved.note
+    if isinstance(resolved, ParticipationResolved):
+        text = f"סכום ההשתתפות: {to_display(resolved.amount):,} ₪"
+    elif isinstance(resolved, VehicleResolved):
+        row = resolved.row
+        name = " ".join(part for part in (row.commercial_name, row.model_description) if part)
+        text = f"הרכב זוהה במאגר רשות המסים: {name} ({row.reg_year})"
+    else:
+        text = f"קבוצת הזכאות: {resolved.group}"
+        if resolved.occupation is not None:
+            text += f" · עיסוק: {resolved.occupation.name}"
+    if note and note.strip():
+        text += f" · הערה: {note.strip()}"
+    return text

@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from decimal import Decimal
 
-from app.agent.tools import ToolContext, execute_tool
+from app.agent.tools import ToolContext, execute_tool, failed_vehicle_search_from_history
 from app.api.state_schemas import (
     ConversationState,
     CurrentCatalogueCar,
@@ -34,9 +34,7 @@ E001_CURRENT = CurrentCatalogueCar(
 )
 
 
-def _ctx(
-    app_data: AppData, state: ConversationState, *, employee_text: str = ""
-) -> ToolContext:
+def _ctx(app_data: AppData, state: ConversationState, *, employee_text: str = "") -> ToolContext:
     return ToolContext(
         app_data=app_data, state=state, employee_text=employee_text, rep_contact=None
     )
@@ -301,9 +299,7 @@ def test_ask_representative_requires_rep_contact_for_identifying_kinds(app_data:
 
 def test_ask_representative_free_text_always_allowed(app_data: AppData) -> None:
     ctx = _ctx(app_data, ConversationState())
-    result = execute_tool(
-        "ask_representative", {"kind": "free_text", "note": "שאלה כללית"}, ctx
-    )
+    result = execute_tool("ask_representative", {"kind": "free_text", "note": "שאלה כללית"}, ctx)
     assert result.llm_view == {"status": "created", "kind": "free_text", "blocking": False}
     assert ctx.pending_rep_questions[0].kind == "free_text"
     assert ctx.pending_rep_questions[0].target is None
@@ -313,3 +309,78 @@ def test_execute_unknown_tool_returns_typed_error(app_data: AppData) -> None:
     ctx = _ctx(app_data, ConversationState())
     result = execute_tool("no_such_tool", {}, ctx)
     assert result.llm_view["error"] == "UNKNOWN_TOOL"
+
+
+# ---------------------------------------------------------------------------
+# Rep-question context (UIR-05) and the cross-turn vehicle blockage
+# ---------------------------------------------------------------------------
+
+
+def test_failed_search_from_history_survives_until_superseded() -> None:
+    search = {
+        "tool": "resolve_current_vehicle",
+        "callId": "c1",
+        "args": {"commercialName": "MAZDA", "regYear": "2025"},
+    }
+    failed = {"tool": "resolve_current_vehicle", "callId": "c1", "result": {"status": "ambiguous"}}
+    records = [("assistant", search), ("tool", failed)]
+    assert failed_vehicle_search_from_history(records) == {
+        "commercialName": "MAZDA",
+        "regYear": "2025",
+    }
+
+    set_ok = {"tool": "set_current_situation", "callId": "c2", "result": {"status": "ok"}}
+    assert failed_vehicle_search_from_history([*records, ("tool", set_ok)]) is None
+
+    resolved = {"tool": "resolve_current_vehicle", "callId": "c3", "result": {"status": "resolved"}}
+    assert failed_vehicle_search_from_history([*records, ("tool", resolved)]) is None
+
+
+def test_failed_catalogue_lookup_is_not_a_vehicle_blockage() -> None:
+    call = {
+        "tool": "resolve_current_vehicle",
+        "callId": "c1",
+        "args": {"carId": "CAR-09", "confirmedRegYear": "2019"},
+    }
+    result = {"tool": "resolve_current_vehicle", "callId": "c1", "result": {"status": "not_found"}}
+    assert failed_vehicle_search_from_history([("assistant", call), ("tool", result)]) is None
+
+
+def test_vehicle_question_context_lists_the_csv_candidates(app_data: AppData) -> None:
+    ctx = _ctx(app_data, ConversationState(profile=E001_PROFILE))
+    ctx.rep_contact = {"employeeNumber": "1"}
+    execute_tool(
+        "resolve_current_vehicle", {"commercialName": "NO-SUCH-MODEL-XYZ", "regYear": "2025"}, ctx
+    )
+    result = execute_tool(
+        "ask_representative",
+        {"kind": "vehicle_identification", "target": {"scenario": "today", "field": "vehicle"}},
+        ctx,
+    )
+    assert result.llm_view["status"] == "created"
+    context = ctx.pending_rep_questions[0].context
+    assert context == {
+        "scenario": "today",
+        "statedName": "NO-SUCH-MODEL-XYZ",
+        "statedRegYear": "2025",
+        "candidateCount": 0,
+        "candidates": [],
+    }
+
+
+def test_today_participation_context_names_the_car_and_group(app_data: AppData) -> None:
+    state = ConversationState(
+        profile=E001_PROFILE,
+        current=CurrentCatalogueCar(car_id="CAR-09", confirmed_reg_year="2025"),
+    )
+    ctx = _ctx(app_data, state)
+    execute_tool(
+        "ask_representative",
+        {"kind": "participation_amount", "target": {"scenario": "today", "field": "participation"}},
+        ctx,
+    )
+    assert ctx.pending_rep_questions[0].context == {
+        "scenario": "today",
+        "carLabel": "COROLLA CROSS (2025)",
+        "group": "ג",
+    }

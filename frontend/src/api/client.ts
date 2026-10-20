@@ -2,8 +2,13 @@ import type {
   AlternativeChoiceInput,
   CatalogueCar,
   ConversationResponse,
+  Group,
   Occupation,
   ProfilePatchRequest,
+  RepAnswerRequest,
+  RepQuestionDetail,
+  RepQuestionStatus,
+  RepQuestionSummary,
   VehicleSearchResponse,
 } from './types'
 
@@ -114,6 +119,32 @@ export const api = {
   searchVehicles(params: VehicleSearchParams): Promise<VehicleSearchResponse> {
     return request(`/api/vehicles/search${query({ ...params })}`)
   },
+  listGroups(): Promise<Group[]> {
+    return request('/api/groups')
+  },
 }
+
+// SEC-03: every representative endpoint carries the shared rep token.
+function repHeaders(token: string): HeadersInit {
+  return { 'X-Rep-Token': token }
+}
+
+export const repApi = {
+  listQuestions(token: string, status: RepQuestionStatus): Promise<RepQuestionSummary[]> {
+    return request(`/api/rep/questions${query({ status })}`, { headers: repHeaders(token) })
+  },
+  getQuestion(token: string, id: string): Promise<RepQuestionDetail> {
+    return request(`/api/rep/questions/${encodeURIComponent(id)}`, { headers: repHeaders(token) })
+  },
+  answerQuestion(token: string, id: string, body: RepAnswerRequest): Promise<RepQuestionDetail> {
+    return request(`/api/rep/questions/${encodeURIComponent(id)}/answer`, {
+      method: 'POST',
+      headers: repHeaders(token),
+      body: JSON.stringify(body),
+    })
+  },
+}
+
+export type RepApi = typeof repApi
 
 export type Api = typeof api

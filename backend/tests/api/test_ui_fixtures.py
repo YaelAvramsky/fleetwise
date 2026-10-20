@@ -19,6 +19,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.persistence.repositories import RepQuestionRepository
+from tests.api.conftest import REP_HEADERS
 
 pytestmark = pytest.mark.postgres
 
@@ -115,13 +116,57 @@ CASES: list[tuple[str, dict[str, object], dict[str, object], list[str], tuple[in
 ]
 
 
-def _normalize(body: dict[str, Any], index: int) -> dict[str, Any]:
+def _normalize(
+    body: dict[str, Any], index: int, *, answered_question_id: str | None = None
+) -> dict[str, Any]:
     body["id"] = str(uuid.UUID(int=index + 1))
     for q_index, question in enumerate(body["openQuestions"]):
         question["id"] = str(uuid.UUID(int=1000 + index * 10 + q_index))
         question["createdAt"] = FIXED_CREATED_AT
-    body["messages"] = []
+    if answered_question_id is None:
+        body["messages"] = []
+        return body
+    # The rep-answered case keeps its transcript (the rep's answer event and
+    # the one follow-up), with every generated id/timestamp pinned.
+    fixed_question_id = str(uuid.UUID(int=2000 + index))
+    for m_index, message in enumerate(body["messages"]):
+        message["id"] = str(uuid.UUID(int=3000 + index * 100 + m_index))
+        message["createdAt"] = FIXED_CREATED_AT
+        if message["continuationFor"] == answered_question_id:
+            message["continuationFor"] = fixed_question_id
+        if message["content"].get("questionId") == answered_question_id:
+            message["content"]["questionId"] = fixed_question_id
     return body
+
+
+def _create_alt_participation_question(
+    pg_session_factory: sessionmaker[Session], conv_id: str
+) -> str:
+    session = pg_session_factory()
+    try:
+        question = RepQuestionRepository(session).create(
+            conversation_id=uuid.UUID(conv_id),
+            kind="participation_amount",
+            target={"scenario": "alt:CAR-10", "field": "participation"},
+            context={"scenario": "alt:CAR-10", "choice": "CAR-10"},
+            question_text="העובד/ת מערער/ת על סכום ההשתתפות עבור CAR-10",
+        )
+        session.commit()
+        return str(question.id)
+    finally:
+        session.close()
+
+
+def _noa_comparing_atto3(client: TestClient) -> str:
+    conv_id: str = client.post("/api/conversations").json()["id"]
+    client.patch(
+        f"/api/conversations/{conv_id}/profile",
+        json={"profile": NOA, "current": _car("CAR-09", "300")},
+    )
+    client.post(
+        f"/api/conversations/{conv_id}/compare", json={"alternatives": [{"choice": "CAR-10"}]}
+    )
+    return conv_id
 
 
 def _build(client: TestClient, pg_session_factory: sessionmaker[Session]) -> dict[str, Any]:
@@ -144,32 +189,29 @@ def _build(client: TestClient, pg_session_factory: sessionmaker[Session]) -> dic
             assert (body["today"]["netDisplay"], alt["netDisplay"], alt["diffDisplay"]) == expected
         fixtures[key] = _normalize(body, index)
 
-    conv_id = client.post("/api/conversations").json()["id"]
-    client.patch(
-        f"/api/conversations/{conv_id}/profile",
-        json={"profile": NOA, "current": _car("CAR-09", "300")},
-    )
-    client.post(
-        f"/api/conversations/{conv_id}/compare", json={"alternatives": [{"choice": "CAR-10"}]}
-    )
-    session = pg_session_factory()
-    try:
-        RepQuestionRepository(session).create(
-            conversation_id=uuid.UUID(conv_id),
-            kind="participation_amount",
-            target={"scenario": "alt:CAR-10", "field": "participation"},
-            context={"scenario": "alt:CAR-10", "choice": "CAR-10"},
-            question_text="העובד/ת מערער/ת על סכום ההשתתפות עבור CAR-10",
-        )
-        session.commit()
-    finally:
-        session.close()
+    conv_id = _noa_comparing_atto3(client)
+    _create_alt_participation_question(pg_session_factory, conv_id)
     body = client.get(f"/api/conversations/{conv_id}").json()
     assert body["alternativeResults"][0]["status"] == "pending_rep"
     fixtures["pending"] = _normalize(body, len(CASES))
 
     empty = client.post("/api/conversations").json()
     fixtures["empty"] = _normalize(empty, len(CASES) + 1)
+
+    # The SPEC script's rep answer ("השתתפות 350, בתוקף מ-1/1") after the
+    # pending case above: the comparison is recomputed and the transcript
+    # carries the rep's answer plus exactly one follow-up.
+    conv_id = _noa_comparing_atto3(client)
+    question_id = _create_alt_participation_question(pg_session_factory, conv_id)
+    answer = client.post(
+        f"/api/rep/questions/{question_id}/answer",
+        json={"kind": "participation_amount", "answer": {"amount": "350"}, "note": "בתוקף מ-1/1"},
+        headers=REP_HEADERS,
+    )
+    assert answer.status_code == 200, answer.json()
+    body = client.get(f"/api/conversations/{conv_id}").json()
+    assert body["alternativeResults"][0]["facts"]["participationSource"] == "rep_answer"
+    fixtures["repAnswered"] = _normalize(body, len(CASES) + 2, answered_question_id=question_id)
     return fixtures
 
 
