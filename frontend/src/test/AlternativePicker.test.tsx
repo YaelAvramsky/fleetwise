@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { api } from '../api/client'
 import { AlternativePicker } from '../components/AlternativePicker'
@@ -33,18 +33,22 @@ describe('AlternativePicker (UIE-04, UIE-07)', () => {
     expect(screen.getByLabelText('ויתור על הרכב (אחזקת רכב)')).toBeInTheDocument()
   })
 
-  it('includes the family-track cars only when the backend says the employee is eligible', () => {
+  it('includes the family-track cars only when the backend says the employee is eligible', async () => {
     const list = vi.spyOn(api, 'listCatalogue').mockResolvedValue([])
-    render(
-      <AlternativePicker
-        group="ב"
-        familyTrackEligible={true}
-        currentCarId={null}
-        alternatives={[]}
-        disabled={false}
-        onCompare={vi.fn()}
-      />,
-    )
+    // Let the mocked catalogue fetch settle inside act, so its state update
+    // happens within the test rather than after it.
+    await act(async () => {
+      render(
+        <AlternativePicker
+          group="ב"
+          familyTrackEligible={true}
+          currentCarId={null}
+          alternatives={[]}
+          disabled={false}
+          onCompare={vi.fn()}
+        />,
+      )
+    })
     expect(list).toHaveBeenCalledWith({ group: 'ב', familyEligible: true })
   })
 
