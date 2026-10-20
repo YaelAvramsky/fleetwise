@@ -20,14 +20,24 @@ from app.agent.llm_factory import get_llm_provider
 from app.agent.llm_port import LLMError, LLMMessage, LLMPort, ToolCall
 from app.agent.prompts import SYSTEM_PROMPT_HE
 from app.agent.redaction import redact
-from app.agent.tools import TOOL_SPECS, ToolContext, execute_tool
+from app.agent.tools import (
+    TOOL_SPECS,
+    ToolContext,
+    execute_tool,
+    failed_vehicle_search_from_history,
+)
 from app.api.state_schemas import ConversationState
 from app.app_data import AppData
 from app.persistence.orm import Message
 from app.persistence.repositories import MessageRepository
 from app.settings import settings
 
-STEP_CAP_FALLBACK_TEXT = "אני צריכה עוד רגע עם זה - אפשר לשאול שוב בניסוח אחר או מפורט יותר?"
+# An `event` row the rep-answer endpoint appends (§5.5 step 3): shown to the
+# employee as the rep's own words, and replayed to the LLM labelled as such.
+REP_ANSWER_EVENT = "rep_answer"
+REP_ANSWER_LLM_PREFIX = "תשובת הנציג/ה"
+
+STEP_CAP_FALLBACK_TEXT ="אני צריכה עוד רגע עם זה - אפשר לשאול שוב בניסוח אחר או מפורט יותר?"
 GUARD_FALLBACK_TEXT = (
     "אני לא יכולה לאשר את התשובה הזו באופן אוטומטי כרגע. אם חסר לי נתון, ספר/י לי אותו ואני אבדוק."
 )
@@ -46,7 +56,10 @@ def _rows_to_llm_messages(rows: list[Message]) -> list[LLMMessage]:
     out: list[LLMMessage] = []
     for row in rows:
         content = row.content
-        if row.role in ("user", "event"):
+        if row.role == "event" and content.get("type") == REP_ANSWER_EVENT:
+            text = f"[{REP_ANSWER_LLM_PREFIX}] {content.get('text', '')}"
+            out.append(LLMMessage(role="user", content=text))
+        elif row.role in ("user", "event"):
             out.append(LLMMessage(role="user", content=str(content.get("text", ""))))
         elif row.role == "assistant":
             if "tool" in content:
@@ -117,6 +130,10 @@ def run_turn(
         employee_text=employee_text,
         rep_contact=rep_contact,
     )
+    failed_search = failed_vehicle_search_from_history([(r.role, r.content) for r in history_rows])
+    if failed_search is not None:
+        ctx.blocked_evidence["vehicle_identification"] = True
+        ctx.failed_vehicle_search = failed_search
 
     final_text: str | None = None
     for _step in range(settings.agent_max_tool_steps):

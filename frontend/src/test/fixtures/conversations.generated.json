@@ -7,6 +7,7 @@
     "profile": {
       "group": "ג",
       "occupation": "מנהל/ת מוצר",
+      "groupSource": "employee",
       "baseSalary": "18500",
       "commissions": "0",
       "bonus": "0",
@@ -19,7 +20,8 @@
       "kind": "catalogue_car",
       "carId": "CAR-09",
       "confirmedRegYear": "2025",
-      "participation": "300"
+      "participation": "300",
+      "participationSource": "employee"
     },
     "alternatives": [
       {
@@ -207,6 +209,7 @@
     "profile": {
       "group": "ב",
       "occupation": "נציג/ת מכירות שטח",
+      "groupSource": "employee",
       "baseSalary": "9800",
       "commissions": "2400",
       "bonus": "0",
@@ -219,7 +222,8 @@
       "kind": "catalogue_car",
       "carId": "CAR-05",
       "confirmedRegYear": "2025",
-      "participation": "250"
+      "participation": "250",
+      "participationSource": "employee"
     },
     "alternatives": [
       {
@@ -407,6 +411,7 @@
     "profile": {
       "group": "ב",
       "occupation": "מפתח/ת תוכנה",
+      "groupSource": "employee",
       "baseSalary": "21000",
       "commissions": "0",
       "bonus": "0",
@@ -605,6 +610,7 @@
     "profile": {
       "group": "ג",
       "occupation": "מנהל/ת אזור מכירות",
+      "groupSource": "employee",
       "baseSalary": "16000",
       "commissions": "3000",
       "bonus": "0",
@@ -617,7 +623,8 @@
       "kind": "catalogue_car",
       "carId": "CAR-12",
       "confirmedRegYear": "2025",
-      "participation": "400"
+      "participation": "400",
+      "participationSource": "employee"
     },
     "alternatives": [
       {
@@ -805,6 +812,7 @@
     "profile": {
       "group": "ג",
       "occupation": "מנהל/ת פיתוח",
+      "groupSource": "employee",
       "baseSalary": "27000",
       "commissions": "0",
       "bonus": "0",
@@ -817,7 +825,8 @@
       "kind": "catalogue_car",
       "carId": "CAR-13",
       "confirmedRegYear": "2025",
-      "participation": "350"
+      "participation": "350",
+      "participationSource": "employee"
     },
     "alternatives": [
       {
@@ -1005,6 +1014,7 @@
     "profile": {
       "group": "ד",
       "occupation": "מנהל/ת מחלקה",
+      "groupSource": "employee",
       "baseSalary": "32000",
       "commissions": "0",
       "bonus": "2000",
@@ -1017,7 +1027,8 @@
       "kind": "catalogue_car",
       "carId": "CAR-15",
       "confirmedRegYear": "2025",
-      "participation": "500"
+      "participation": "500",
+      "participationSource": "employee"
     },
     "alternatives": [
       {
@@ -1205,6 +1216,7 @@
     "profile": {
       "group": "ג",
       "occupation": "מנהל/ת מוצר",
+      "groupSource": "employee",
       "baseSalary": "18500",
       "commissions": "0",
       "bonus": "0",
@@ -1217,7 +1229,8 @@
       "kind": "catalogue_car",
       "carId": "CAR-08",
       "confirmedRegYear": "2026",
-      "participation": "250"
+      "participation": "250",
+      "participationSource": "employee"
     },
     "alternatives": [
       {
@@ -1405,6 +1418,7 @@
     "profile": {
       "group": "ג",
       "occupation": "מנהל/ת מוצר",
+      "groupSource": "employee",
       "baseSalary": "18500",
       "commissions": "0",
       "bonus": "0",
@@ -1417,7 +1431,8 @@
       "kind": "catalogue_car",
       "carId": "CAR-09",
       "confirmedRegYear": "2025",
-      "participation": "300"
+      "participation": "300",
+      "participationSource": "employee"
     },
     "alternatives": [
       {
@@ -1544,6 +1559,7 @@
     "profile": {
       "group": "ב",
       "occupation": "נציג/ת מכירות שטח",
+      "groupSource": "employee",
       "baseSalary": "9800",
       "commissions": "2400",
       "bonus": "0",
@@ -1556,7 +1572,8 @@
       "kind": "catalogue_car",
       "carId": "CAR-05",
       "confirmedRegYear": "2025",
-      "participation": "250"
+      "participation": "250",
+      "participationSource": "employee"
     },
     "alternatives": [
       {
@@ -1683,6 +1700,7 @@
     "profile": {
       "group": "ג",
       "occupation": "מנהל/ת מוצר",
+      "groupSource": "employee",
       "baseSalary": "18500",
       "commissions": "0",
       "bonus": "0",
@@ -1695,7 +1713,8 @@
       "kind": "catalogue_car",
       "carId": "CAR-09",
       "confirmedRegYear": "2025",
-      "participation": "300"
+      "participation": "300",
+      "participationSource": "employee"
     },
     "alternatives": [
       {
@@ -2083,6 +2102,7 @@
     "profile": {
       "group": "ג",
       "occupation": "מנהל/ת מוצר",
+      "groupSource": "employee",
       "baseSalary": "18500",
       "commissions": "0",
       "bonus": "0",
@@ -2095,7 +2115,8 @@
       "kind": "catalogue_car",
       "carId": "CAR-09",
       "confirmedRegYear": "2025",
-      "participation": "300"
+      "participation": "300",
+      "participationSource": "employee"
     },
     "alternatives": [
       {
@@ -2218,7 +2239,8 @@
         "questionText": "העובד/ת מערער/ת על סכום ההשתתפות עבור CAR-10",
         "status": "open",
         "createdAt": "2026-01-01T00:00:00Z",
-        "scenario": "alt:CAR-10"
+        "scenario": "alt:CAR-10",
+        "answeredAt": null
       }
     ],
     "messages": []
@@ -2231,6 +2253,7 @@
     "profile": {
       "group": null,
       "occupation": null,
+      "groupSource": "employee",
       "baseSalary": null,
       "commissions": null,
       "bonus": null,
@@ -2263,5 +2286,238 @@
     "alternativeResults": [],
     "openQuestions": [],
     "messages": []
+  },
+  "repAnswered": {
+    "id": "00000000-0000-0000-0000-00000000000d",
+    "status": "active",
+    "stateVersion": 3,
+    "busy": false,
+    "profile": {
+      "group": "ג",
+      "occupation": "מנהל/ת מוצר",
+      "groupSource": "employee",
+      "baseSalary": "18500",
+      "commissions": "0",
+      "bonus": "0",
+      "pensionRatePercent": "6",
+      "studyFundRatePercent": "2.5",
+      "creditPoints": "2.75",
+      "childrenUpToMaxAge": 2
+    },
+    "current": {
+      "kind": "catalogue_car",
+      "carId": "CAR-09",
+      "confirmedRegYear": "2025",
+      "participation": "300",
+      "participationSource": "employee"
+    },
+    "alternatives": [
+      {
+        "choice": "CAR-10",
+        "participationOverride": "350"
+      }
+    ],
+    "missingFields": [],
+    "profileConsistency": {
+      "status": "consistent",
+      "tableGroup": "ג"
+    },
+    "groupBudget": 4500,
+    "familyTrackEligible": false,
+    "repContactRequired": false,
+    "today": {
+      "netDisplay": 11032,
+      "breakdown": {
+        "gross": {
+          "value": "18500",
+          "display": 18500
+        },
+        "valueOfUse": {
+          "value": "4070",
+          "display": 4070
+        },
+        "maintenance": {
+          "value": "0",
+          "display": 0
+        },
+        "electricGross": {
+          "value": "0",
+          "display": 0
+        },
+        "taxable": {
+          "value": "22570",
+          "display": 22570
+        },
+        "taxRaw": {
+          "value": "4341.40",
+          "display": 4341
+        },
+        "credits": {
+          "value": "898.2500",
+          "display": 898
+        },
+        "incomeTax": {
+          "value": "3443.1500",
+          "display": 3443
+        },
+        "nationalInsurance": {
+          "value": "1131.5888",
+          "display": 1132
+        },
+        "health": {
+          "value": "1020.9422",
+          "display": 1021
+        },
+        "pension": {
+          "value": "1110.00",
+          "display": 1110
+        },
+        "studyFund": {
+          "value": "462.500",
+          "display": 463
+        },
+        "participation": {
+          "value": "300",
+          "display": 300
+        },
+        "familyShare": {
+          "value": "0",
+          "display": 0
+        },
+        "net": {
+          "value": "11031.8190",
+          "display": 11032
+        }
+      },
+      "facts": {
+        "kind": "car",
+        "label": "COROLLA CROSS (2025)",
+        "monthlyCost": 4300,
+        "valueOfUse": 4070,
+        "maintenance": 0,
+        "participation": 300,
+        "participationSource": "employee",
+        "isFamilyCar": false,
+        "isElectric": false
+      }
+    },
+    "alternativeResults": [
+      {
+        "choice": "CAR-10",
+        "label": "ATTO 3 (2025)",
+        "status": "ok",
+        "eligible": true,
+        "reason": "הרכב מהקבוצה שלך או נמוכה ממנה",
+        "netDisplay": 11643,
+        "diffDisplay": 611,
+        "explanation": "שווי שימוש 4,070 → 3,130 ₪ · +250 ₪ נטו החזר חשמל (מגולם) · השתתפות 300 → 350 ₪",
+        "facts": {
+          "kind": "car",
+          "label": "ATTO 3 (2025)",
+          "monthlyCost": 4100,
+          "valueOfUse": 3130,
+          "maintenance": 0,
+          "participation": 350,
+          "participationSource": "rep_answer",
+          "isFamilyCar": false,
+          "isElectric": true
+        },
+        "breakdown": {
+          "gross": {
+            "value": "18500",
+            "display": 18500
+          },
+          "valueOfUse": {
+            "value": "3130",
+            "display": 3130
+          },
+          "maintenance": {
+            "value": "0",
+            "display": 0
+          },
+          "electricGross": {
+            "value": "439.90849903220130212915714",
+            "display": 440
+          },
+          "taxable": {
+            "value": "22069.90849903220130212915714",
+            "display": 22070
+          },
+          "taxRaw": {
+            "value": "4181.171634699982403660038713",
+            "display": 4181
+          },
+          "credits": {
+            "value": "898.2500",
+            "display": 898
+          },
+          "incomeTax": {
+            "value": "3282.921634699982403660038713",
+            "display": 3283
+          },
+          "nationalInsurance": {
+            "value": "1096.582394932254091149041000",
+            "display": 1097
+          },
+          "health": {
+            "value": "995.0874693999648073200774241",
+            "display": 995
+          },
+          "pension": {
+            "value": "1110.00",
+            "display": 1110
+          },
+          "studyFund": {
+            "value": "462.500",
+            "display": 463
+          },
+          "participation": {
+            "value": "350",
+            "display": 350
+          },
+          "familyShare": {
+            "value": "0",
+            "display": 0
+          },
+          "net": {
+            "value": "11642.81700000000000000000001",
+            "display": 11643
+          }
+        }
+      }
+    ],
+    "openQuestions": [],
+    "messages": [
+      {
+        "id": "00000000-0000-0000-0000-000000001068",
+        "role": "event",
+        "content": {
+          "kind": "participation_amount",
+          "text": "סכום ההשתתפות: 350 ₪ · הערה: בתוקף מ-1/1",
+          "type": "rep_answer",
+          "questionId": "00000000-0000-0000-0000-0000000007dc"
+        },
+        "createdAt": "2026-01-01T00:00:00Z",
+        "continuationFor": null
+      },
+      {
+        "id": "00000000-0000-0000-0000-000000001069",
+        "role": "event",
+        "content": {
+          "text": "הנציג/ה השיב/ה: סכום ההשתתפות עודכן ל-350 ₪. ההשוואה המחושבת מחדש: היום נטו 11032 ₪. ATTO 3 (2025): נטו 11643 ₪ (הפרש +611 ₪)."
+        },
+        "createdAt": "2026-01-01T00:00:00Z",
+        "continuationFor": null
+      },
+      {
+        "id": "00000000-0000-0000-0000-00000000106a",
+        "role": "assistant",
+        "content": {
+          "text": "הנציג/ה השיב/ה: סכום ההשתתפות עודכן ל-350 ₪. ההשוואה המחושבת מחדש: היום נטו 11032 ₪. ATTO 3 (2025): נטו 11643 ₪ (הפרש +611 ₪)."
+        },
+        "createdAt": "2026-01-01T00:00:00Z",
+        "continuationFor": "00000000-0000-0000-0000-0000000007dc"
+      }
+    ]
   }
 }

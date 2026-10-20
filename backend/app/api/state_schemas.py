@@ -12,7 +12,7 @@ agent/UI's job (Phases 5-6); this layer stores the outcome once the employee
 from __future__ import annotations
 
 from decimal import Decimal
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 from pydantic.alias_generators import to_camel
@@ -27,15 +27,35 @@ CATALOGUE_CAR_ID_PATTERN = r"^CAR-\d{2}$"
 # `response_model_by_alias=True` renders the camelCase alias on output.
 _STATE_MODEL_CONFIG = ConfigDict(extra="forbid", alias_generator=to_camel, populate_by_name=True)
 
+# Who supplied a value (UIR-02: a rep answer is stored "with source rep_answer").
+# Only the rep-answer endpoint ever sets "rep_answer"; every employee/agent
+# write goes through ``carry_profile_source``/``carry_current_sources``, which
+# ignore any client-sent source.
+ValueSource = Literal["employee", "rep_answer"]
+
+
+def _omit_schema_default(schema: dict[str, Any]) -> None:
+    # openapi-typescript turns a property with a JSON-schema default into a
+    # required one; a source is server-set (ignored on input), so clients must
+    # be free to omit it.
+    schema.pop("default", None)
+
+
+def _source_field() -> Any:
+    return Field(default="employee", json_schema_extra=_omit_schema_default)
+
 
 class ProfileState(BaseModel):
     """UIE-05/AGENT-10: every field is optional while the agent/employee is
-    still filling it in; ``missing_fields`` (domain) says what is still open."""
+    still filling it in; ``missing_fields`` (domain) says what is still open.
+    ``group_source`` covers the group/occupation pair a ``profile_consistency``
+    answer confirms."""
 
     model_config = _STATE_MODEL_CONFIG
 
     group: str | None = None
     occupation: str | None = None
+    group_source: ValueSource = _source_field()
     base_salary: Decimal | None = Field(default=None, ge=0)
     commissions: Decimal | None = Field(default=None, ge=0)
     bonus: Decimal | None = Field(default=None, ge=0)
@@ -55,6 +75,7 @@ class CurrentCatalogueCar(BaseModel):
     car_id: str = Field(pattern=CATALOGUE_CAR_ID_PATTERN)
     confirmed_reg_year: str
     participation: Decimal | None = Field(default=None, ge=0)
+    participation_source: ValueSource = _source_field()
 
 
 class VehicleKey(BaseModel):
@@ -82,7 +103,9 @@ class CurrentResolvedVehicle(BaseModel):
     manufacturer_code: str
     model_code: str
     participation: Decimal | None = Field(default=None, ge=0)
+    participation_source: ValueSource = _source_field()
     equivalent_keys: list[VehicleKey] = Field(default_factory=list)
+    identification_source: ValueSource = _source_field()
 
 
 class CurrentWaiver(BaseModel):
@@ -121,3 +144,48 @@ class ConversationState(BaseModel):
     profile: ProfileState = Field(default_factory=ProfileState)
     current: CurrentSituation | None = None
     alternatives: list[AlternativeChoice] = Field(default_factory=list)
+
+
+def carry_profile_source(old: ProfileState, new: ProfileState) -> ProfileState:
+    """A rep confirmation stays only while the group/occupation it confirmed
+    is unchanged; any other employee/agent write is the employee's."""
+    unchanged = (old.group, old.occupation) == (new.group, new.occupation)
+    return new.model_copy(update={"group_source": old.group_source if unchanged else "employee"})
+
+
+def _vehicle_identity(current: CurrentSituation | None) -> tuple[str, ...] | None:
+    if isinstance(current, CurrentCatalogueCar):
+        return ("catalogue_car", current.car_id, current.confirmed_reg_year)
+    if isinstance(current, CurrentResolvedVehicle):
+        return (
+            "resolved_vehicle",
+            current.reg_year,
+            current.vehicle_type_code,
+            current.manufacturer_code,
+            current.model_code,
+        )
+    return None
+
+
+def carry_current_sources(
+    old: CurrentSituation | None, new: CurrentSituation | None
+) -> CurrentSituation | None:
+    """Same rule for the current car: a rep-answered participation or vehicle
+    key keeps its label only while the same car (and amount) is kept."""
+    if not isinstance(new, CurrentCatalogueCar | CurrentResolvedVehicle):
+        return new
+    same_car = _vehicle_identity(old) == _vehicle_identity(new)
+    update: dict[str, object] = {"participation_source": "employee"}
+    if (
+        same_car
+        and isinstance(old, CurrentCatalogueCar | CurrentResolvedVehicle)
+        and old.participation == new.participation
+    ):
+        update["participation_source"] = old.participation_source
+    if isinstance(new, CurrentResolvedVehicle):
+        update["identification_source"] = (
+            old.identification_source
+            if same_car and isinstance(old, CurrentResolvedVehicle)
+            else "employee"
+        )
+    return new.model_copy(update=update)

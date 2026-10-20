@@ -7,12 +7,14 @@ identification, the employee's rep-contact number (Q2) - never salary data.
 from __future__ import annotations
 
 import uuid
+from typing import Literal
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Query
 from pydantic import BaseModel, ValidationError
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.agent.continuation import attempt_continuation
+from app.agent.orchestrator import REP_ANSWER_EVENT
 from app.api.deps import get_app_data, get_db, get_session_factory, require_rep_token
 from app.api.errors import conflict, not_found, unprocessable
 from app.api.routers.conversations import _derive_status, _parse_state
@@ -38,11 +40,13 @@ from app.domain.rep_answers import (
     VehicleIdentificationAnswer,
     VehicleResolved,
     apply_rep_answer,
+    describe_rep_answer,
 )
 from app.persistence.orm import RepQuestion
 from app.persistence.repositories import (
     AlreadyAnsweredError,
     ConversationRepository,
+    MessageRepository,
     NotFoundError,
     OptimisticLockError,
     RepQuestionRepository,
@@ -75,9 +79,20 @@ def _run_continuation_in_background(
         session.close()
 
 
+def _scenario(q: RepQuestion) -> str | None:
+    scenario = (q.target or {}).get("scenario")
+    return scenario if isinstance(scenario, str) else None
+
+
 def _summary(q: RepQuestion) -> RepQuestionSummary:
     return RepQuestionSummary(
-        id=q.id, kind=q.kind, questionText=q.question_text, status=q.status, createdAt=q.created_at
+        id=q.id,
+        kind=q.kind,
+        questionText=q.question_text,
+        status=q.status,
+        createdAt=q.created_at,
+        scenario=_scenario(q),
+        answeredAt=q.answered_at,
     )
 
 
@@ -92,12 +107,15 @@ def _detail(q: RepQuestion, rep_contact: dict[str, object] | None) -> RepQuestio
         createdAt=q.created_at,
         answeredAt=q.answered_at,
         repContact=rep_contact if q.kind in _IDENTIFYING_KINDS else None,
+        scenario=_scenario(q),
+        answer=q.answer,
+        answerNote=q.answer_note,
     )
 
 
 @router.get("", response_model=list[RepQuestionSummary])
 def list_questions(
-    status: str | None = Query(default="open"),
+    status: Literal["open", "answered", "cancelled"] = Query(default="open"),
     db: Session = Depends(get_db),
     _rep: None = Depends(require_rep_token),
 ) -> list[RepQuestionSummary]:
@@ -136,7 +154,9 @@ def _apply_resolved_to_state(
                 raise unprocessable(
                     "INVALID_QUESTION_TARGET", "אין רכב נוכחי להחיל עליו את ההשתתפות"
                 )
-            updated_current = state.current.model_copy(update={"participation": resolved.amount})
+            updated_current = state.current.model_copy(
+                update={"participation": resolved.amount, "participation_source": "rep_answer"}
+            )
             return ConversationState(
                 profile=state.profile, current=updated_current, alternatives=state.alternatives
             )
@@ -157,8 +177,8 @@ def _apply_resolved_to_state(
 
     if isinstance(resolved, VehicleResolved):
         row = resolved.row
-        existing_participation = (
-            state.current.participation
+        existing = (
+            state.current
             if isinstance(state.current, CurrentCatalogueCar | CurrentResolvedVehicle)
             else None
         )
@@ -167,14 +187,18 @@ def _apply_resolved_to_state(
             vehicle_type_code=row.vehicle_type_code,
             manufacturer_code=row.manufacturer_code,
             model_code=row.model_code,
-            participation=existing_participation,
+            participation=existing.participation if existing is not None else None,
+            participation_source=(
+                existing.participation_source if existing is not None else "employee"
+            ),
+            identification_source="rep_answer",
         )
         return ConversationState(
             profile=state.profile, current=new_current, alternatives=state.alternatives
         )
 
     if isinstance(resolved, ProfileResolved):
-        update: dict[str, object] = {"group": resolved.group}
+        update: dict[str, object] = {"group": resolved.group, "group_source": "rep_answer"}
         if resolved.occupation is not None:
             update["occupation"] = resolved.occupation.name
         new_profile = state.profile.model_copy(update=update)
@@ -248,6 +272,22 @@ def answer_question(
         )
     except AlreadyAnsweredError as exc:
         raise conflict("REP_QUESTION_ALREADY_ANSWERED", "השאלה נענתה כבר") from exc
+
+    # §5.5 step 3 / X20: the employee sees the rep's answer (and note) in the
+    # conversation as soon as it commits - before, and independent of, any
+    # LLM follow-up. A free_text note reaches the employee only this way.
+    MessageRepository(db).append(
+        question.conversation_id,
+        role="event",
+        content={
+            "type": REP_ANSWER_EVENT,
+            "questionId": str(question.id),
+            "kind": question.kind,
+            "text": describe_rep_answer(
+                resolved, None if isinstance(resolved, NoteOnly) else body.note
+            ),
+        },
+    )
 
     if not isinstance(resolved, NoteOnly) and question.target is not None:
         try:

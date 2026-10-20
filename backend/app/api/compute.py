@@ -214,7 +214,7 @@ def _build_today_scenario(current: CurrentSituation, app_data: AppData) -> Scena
         return _resolved_catalogue_scenario(
             car,
             participation=current.participation,
-            participation_source="employee",
+            participation_source=current.participation_source,
             app_data=app_data,
         )
 
@@ -251,7 +251,7 @@ def _build_today_scenario(current: CurrentSituation, app_data: AppData) -> Scena
             value_of_use=Decimal(row.value_of_use),
             drive_code=row.drive_code,
             participation=current.participation,
-            participation_source="employee",
+            participation_source=current.participation_source,
             is_family_car=False,
             monthly_cost=None,
             car_id=None,
