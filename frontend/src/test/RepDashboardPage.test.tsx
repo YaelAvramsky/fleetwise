@@ -10,7 +10,7 @@ const CREATED = '2026-10-20T09:00:00Z'
 const SUMMARY: RepQuestionSummary = {
   id: QUESTION_ID,
   kind: 'participation_amount',
-  questionText: 'העובד/ת מערער/ת על סכום ההשתתפות עבור CAR-10',
+  questionText: 'העובד/ת מערער/ת על סכום ההשתתפות עבור ATTO 3 (2025)',
   status: 'open',
   createdAt: CREATED,
   scenario: 'alt:CAR-10',
@@ -24,7 +24,7 @@ function detail(overrides: Partial<Record<keyof RepQuestionDetail, unknown>> = {
     id: QUESTION_ID,
     conversationId: '00000000-0000-0000-0000-000000000001',
     kind: 'participation_amount',
-    context: { scenario: 'alt:CAR-10', choice: 'CAR-10', carLabel: 'ATTO 3 (2025)', group: 'ג' },
+    context: { scenario: 'alt:CAR-10', carLabel: 'ATTO 3 (2025)', group: 'ג' },
     questionText: SUMMARY.questionText,
     status: 'open',
     createdAt: CREATED,
@@ -87,11 +87,24 @@ describe('RepDashboardPage', () => {
     fireEvent.click(await screen.findByRole('button', { name: /מערער\/ת/ }))
 
     expect(await screen.findByText('ATTO 3 (2025)')).toBeInTheDocument()
-    expect(screen.getByText('חלופה: CAR-10')).toBeInTheDocument()
+    expect(screen.getByText('חלופה: ATTO 3 (2025)')).toBeInTheDocument()
+    expect(document.body.textContent).not.toMatch(/CAR-\d/)
     expect(document.body.textContent).not.toContain('18500')
     expect(document.body.textContent).not.toContain('18,500')
     expect(screen.queryByText('מספר עובד')).not.toBeInTheDocument()
     expect(new URLSearchParams(window.location.search).get('q')).toBe(QUESTION_ID)
+  })
+
+  it('never shows an internal car id, even in a question stored before car names', async () => {
+    window.sessionStorage.setItem(REP_TOKEN_KEY, 'tok')
+    withUrl(`?q=${QUESTION_ID}`)
+    vi.spyOn(repApi, 'listQuestions').mockResolvedValue([])
+    vi.spyOn(repApi, 'getQuestion').mockResolvedValue(
+      detail({ context: { scenario: 'alt:CAR-10', choice: 'CAR-10', group: 'ג' } }),
+    )
+    render(<RepDashboardPage />)
+    expect(await screen.findByText('חלופה')).toBeInTheDocument()
+    expect(screen.queryByText(/CAR-10/)).not.toBeInTheDocument()
   })
 
   it('shows the employee number only when the backend includes it', async () => {

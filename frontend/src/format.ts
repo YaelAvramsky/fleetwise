@@ -7,6 +7,21 @@ export function formatNumber(value: number): string {
   return grouping.format(value)
 }
 
+// Profile inputs arrive as decimal strings ("18500.0", "2.75"). Display only:
+// thousands separators, and no trailing ".0".
+const decimal = new Intl.NumberFormat('he-IL', { maximumFractionDigits: 2 })
+
+export function formatDecimal(value: string): string {
+  const number = Number(value)
+  return value.trim() !== '' && Number.isFinite(number) ? decimal.format(number) : value
+}
+
+// The same value as an editable plain number: "18500.0" -> "18500".
+export function plainDecimal(value: string): string {
+  const number = Number(value)
+  return value.trim() !== '' && Number.isFinite(number) ? String(number) : value
+}
+
 export function formatShekel(value: number): string {
   return `${formatNumber(value)} ₪`
 }

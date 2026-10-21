@@ -1,5 +1,27 @@
 import { describe, expect, it } from 'vitest'
-import { diffDirection, formatShekel, formatSignedShekel } from '../format'
+import {
+  diffDirection,
+  formatDecimal,
+  formatShekel,
+  formatSignedShekel,
+  plainDecimal,
+} from '../format'
+
+describe('profile number formatting', () => {
+  it('formats decimal strings for display', () => {
+    expect(formatDecimal('18500.0')).toBe('18,500')
+    expect(formatDecimal('0.0')).toBe('0')
+    expect(formatDecimal('6.0')).toBe('6')
+    expect(formatDecimal('2.75')).toBe('2.75')
+    expect(formatDecimal('not a number')).toBe('not a number')
+  })
+
+  it('turns them into plain editable numbers', () => {
+    expect(plainDecimal('18500.0')).toBe('18500')
+    expect(plainDecimal('2.50')).toBe('2.5')
+    expect(plainDecimal('')).toBe('')
+  })
+})
 
 // UIE-08: ₪, thousands separators and an explicit sign on diffs, with no
 // invisible bidi characters that would break copy/paste or screen readers.

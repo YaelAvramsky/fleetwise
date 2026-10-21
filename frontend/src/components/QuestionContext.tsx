@@ -6,14 +6,18 @@ interface QuestionContextProps {
   repContact: Record<string, unknown> | null
 }
 
-function scenarioText(value: string): string {
+// The rep reads car names, never internal CAR-xx ids: an alternative is named by
+// the context's carLabel, and without one only as "an alternative".
+function scenarioText(value: string, carLabel: unknown): string {
   if (value === 'today') return rep.scenarioToday
-  return value.startsWith('alt:') ? rep.scenarioAlt(value.slice('alt:'.length)) : value
+  if (!value.startsWith('alt:')) return value
+  return typeof carLabel === 'string' && carLabel ? rep.scenarioAlt(carLabel) : rep.scenarioAltUnnamed
 }
 
-function display(field: string, value: unknown): string {
+function display(field: string, context: Record<string, unknown>): string {
+  const value = context[field]
   if (value === null || value === undefined || value === '') return rep.notProvided
-  if (field === 'scenario' && typeof value === 'string') return scenarioText(value)
+  if (field === 'scenario' && typeof value === 'string') return scenarioText(value, context.carLabel)
   if (typeof value === 'number') return formatNumber(value)
   return String(value)
 }
@@ -34,7 +38,7 @@ export function QuestionContext({ context, repContact }: QuestionContextProps) {
           <div key={field} className="profile-row">
             <dt>{rep.contextFields[field]}</dt>
             <dd>
-              <bdi>{display(field, context[field])}</bdi>
+              <bdi>{display(field, context)}</bdi>
             </dd>
           </div>
         ))}
