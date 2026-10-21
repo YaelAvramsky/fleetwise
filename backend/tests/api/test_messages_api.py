@@ -66,6 +66,10 @@ def test_e001_noa_levi_corolla_cross_to_atto3(client: TestClient) -> None:
     assert alt["diffDisplay"] == 661
     assert body["status"] == "active"
     assert body["busy"] is False
+    # The chat reply formats amounts like the table, and the guard accepts them.
+    reply = _last_assistant_text(body)
+    assert "היום: נטו 11,032 ₪" in reply
+    assert "ATTO 3 (2025): נטו 11,693 ₪ (הפרש +661 ₪)" in reply
 
 
 def test_e002_david_cohen_niro_to_carnival_family_track(client: TestClient) -> None:
@@ -84,6 +88,9 @@ def test_e002_david_cohen_niro_to_carnival_family_track(client: TestClient) -> N
     assert alt["eligible"] is True
     assert alt["netDisplay"] == 5078
     assert alt["diffDisplay"] == -3522
+    reply = _last_assistant_text(body)
+    assert "היום: נטו 8,600 ₪" in reply
+    assert "נטו 5,078 ₪ (הפרש -3,522 ₪)" in reply
 
 
 def test_e003_rachel_friedman_waiver_to_mg4(client: TestClient) -> None:
@@ -120,6 +127,7 @@ def test_e004_yossi_mizrahi_tucson_to_ev3(client: TestClient) -> None:
     assert alt["eligible"] is True
     assert alt["netDisplay"] == 11900
     assert alt["diffDisplay"] == 1207
+    assert "נטו 11,900 ₪ (הפרש +1,207 ₪)" in _last_assistant_text(body)
 
 
 def test_e005_michal_avraham_mazda3_to_waiver(client: TestClient) -> None:

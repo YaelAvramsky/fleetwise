@@ -19,6 +19,18 @@ from pydantic.alias_generators import to_camel
 
 CATALOGUE_CAR_ID_PATTERN = r"^CAR-\d{2}$"
 
+# SEC-05 input sanity bounds - not business rules (those stay in
+# config/rules.json). They reject typos and abuse such as a 10-digit salary,
+# well above any real monthly figure. The participation/maintenance cap
+# matches the rep answer's own bound (domain/rep_answers.py).
+MAX_MONTHLY_INCOME = Decimal("1000000")
+MAX_MONTHLY_CAR_AMOUNT = Decimal("99999")
+MAX_CREDIT_POINTS = Decimal("50")
+MAX_CHILDREN = 30
+MAX_TEXT_FIELD_LENGTH = 100
+MAX_CODE_LENGTH = 16
+MAX_EQUIVALENT_KEYS = 50
+
 # Every state model below is part of the public API contract (nested in
 # ConversationResponse/ProfilePatchRequest), so it is camelCase on the wire
 # like the rest of the API - even though it is also constructed internally
@@ -53,16 +65,16 @@ class ProfileState(BaseModel):
 
     model_config = _STATE_MODEL_CONFIG
 
-    group: str | None = None
-    occupation: str | None = None
+    group: str | None = Field(default=None, max_length=MAX_TEXT_FIELD_LENGTH)
+    occupation: str | None = Field(default=None, max_length=MAX_TEXT_FIELD_LENGTH)
     group_source: ValueSource = _source_field()
-    base_salary: Decimal | None = Field(default=None, ge=0)
-    commissions: Decimal | None = Field(default=None, ge=0)
-    bonus: Decimal | None = Field(default=None, ge=0)
+    base_salary: Decimal | None = Field(default=None, ge=0, le=MAX_MONTHLY_INCOME)
+    commissions: Decimal | None = Field(default=None, ge=0, le=MAX_MONTHLY_INCOME)
+    bonus: Decimal | None = Field(default=None, ge=0, le=MAX_MONTHLY_INCOME)
     pension_rate_percent: Decimal | None = Field(default=None, ge=0, le=100)
     study_fund_rate_percent: Decimal | None = Field(default=None, ge=0, le=100)
-    credit_points: Decimal | None = Field(default=None, ge=0)
-    children_up_to_max_age: int | None = Field(default=None, ge=0)
+    credit_points: Decimal | None = Field(default=None, ge=0, le=MAX_CREDIT_POINTS)
+    children_up_to_max_age: int | None = Field(default=None, ge=0, le=MAX_CHILDREN)
 
 
 class CurrentCatalogueCar(BaseModel):
@@ -73,18 +85,18 @@ class CurrentCatalogueCar(BaseModel):
 
     kind: Literal["catalogue_car"] = "catalogue_car"
     car_id: str = Field(pattern=CATALOGUE_CAR_ID_PATTERN)
-    confirmed_reg_year: str
-    participation: Decimal | None = Field(default=None, ge=0)
+    confirmed_reg_year: str = Field(max_length=MAX_CODE_LENGTH)
+    participation: Decimal | None = Field(default=None, ge=0, le=MAX_MONTHLY_CAR_AMOUNT)
     participation_source: ValueSource = _source_field()
 
 
 class VehicleKey(BaseModel):
     model_config = _STATE_MODEL_CONFIG
 
-    reg_year: str
-    vehicle_type_code: str
-    manufacturer_code: str
-    model_code: str
+    reg_year: str = Field(max_length=MAX_CODE_LENGTH)
+    vehicle_type_code: str = Field(max_length=MAX_CODE_LENGTH)
+    manufacturer_code: str = Field(max_length=MAX_CODE_LENGTH)
+    model_code: str = Field(max_length=MAX_CODE_LENGTH)
 
 
 class CurrentResolvedVehicle(BaseModel):
@@ -98,13 +110,15 @@ class CurrentResolvedVehicle(BaseModel):
     model_config = _STATE_MODEL_CONFIG
 
     kind: Literal["resolved_vehicle"] = "resolved_vehicle"
-    reg_year: str
-    vehicle_type_code: str
-    manufacturer_code: str
-    model_code: str
-    participation: Decimal | None = Field(default=None, ge=0)
+    reg_year: str = Field(max_length=MAX_CODE_LENGTH)
+    vehicle_type_code: str = Field(max_length=MAX_CODE_LENGTH)
+    manufacturer_code: str = Field(max_length=MAX_CODE_LENGTH)
+    model_code: str = Field(max_length=MAX_CODE_LENGTH)
+    participation: Decimal | None = Field(default=None, ge=0, le=MAX_MONTHLY_CAR_AMOUNT)
     participation_source: ValueSource = _source_field()
-    equivalent_keys: list[VehicleKey] = Field(default_factory=list)
+    equivalent_keys: list[VehicleKey] = Field(
+        default_factory=list, max_length=MAX_EQUIVALENT_KEYS
+    )
     identification_source: ValueSource = _source_field()
 
 
@@ -112,7 +126,7 @@ class CurrentWaiver(BaseModel):
     model_config = _STATE_MODEL_CONFIG
 
     kind: Literal["waiver"] = "waiver"
-    maintenance: Decimal = Field(ge=0)
+    maintenance: Decimal = Field(ge=0, le=MAX_MONTHLY_CAR_AMOUNT)
 
 
 class CurrentNoCar(BaseModel):
@@ -135,7 +149,9 @@ class AlternativeChoice(BaseModel):
     model_config = _STATE_MODEL_CONFIG
 
     choice: str = Field(pattern=rf"{CATALOGUE_CAR_ID_PATTERN}|^waiver$")
-    participation_override: Decimal | None = Field(default=None, ge=0)
+    participation_override: Decimal | None = Field(
+        default=None, ge=0, le=MAX_MONTHLY_CAR_AMOUNT
+    )
 
 
 class ConversationState(BaseModel):

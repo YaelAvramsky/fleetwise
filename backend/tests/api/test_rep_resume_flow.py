@@ -106,13 +106,13 @@ def test_disputed_alternative_participation_resumes_with_the_rep_amount(
     assert escalated["today"]["netDisplay"] == 11032  # today stays visible (AGENT-06)
 
     detail = _rep_detail(client, question_id)
-    assert set(detail["context"]) == {"scenario", "choice", "carLabel", "group"}
     assert detail["context"] == {
         "scenario": "alt:CAR-10",
-        "choice": "CAR-10",
         "carLabel": "ATTO 3 (2025)",
         "group": "ג",
     }
+    # The rep reads the car's name; the internal id stays in the machine-readable scenario.
+    assert detail["questionText"] == "העובד/ת מערער/ת על סכום ההשתתפות עבור ATTO 3 (2025)"
     assert detail["repContact"] is None
 
     answered = _answer(

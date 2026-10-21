@@ -170,10 +170,16 @@ class ConversationResponse(BaseModel):
     messages: list[MessageResponse] = Field(default_factory=list)
 
 
-class PostMessageRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+MAX_MESSAGE_LENGTH = 4000
+MAX_ALTERNATIVES = 25
+MAX_REP_NOTE_LENGTH = 2000
 
-    text: str = Field(min_length=1, max_length=4000)
+
+class PostMessageRequest(BaseModel):
+    # Stripped first, so a whitespace-only message is rejected like an empty one.
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    text: str = Field(min_length=1, max_length=MAX_MESSAGE_LENGTH)
 
 
 class ProfilePatchRequest(BaseModel):
@@ -193,7 +199,7 @@ class CompareRequest(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    alternatives: list[AlternativeChoice]
+    alternatives: list[AlternativeChoice] = Field(max_length=MAX_ALTERNATIVES)
 
 
 class RepContactRequest(BaseModel):
@@ -279,4 +285,4 @@ class RepAnswerRequest(BaseModel):
         "participation_amount", "vehicle_identification", "profile_consistency", "free_text"
     ]
     answer: dict[str, object] = Field(default_factory=dict)
-    note: str | None = None
+    note: str | None = Field(default=None, max_length=MAX_REP_NOTE_LENGTH)

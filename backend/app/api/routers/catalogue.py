@@ -32,7 +32,7 @@ def _to_response(car: CatalogueCar) -> CatalogueCarResponse:
 
 @router.get("", response_model=list[CatalogueCarResponse])
 def list_catalogue(
-    group: str | None = Query(default=None),
+    group: str | None = Query(default=None, max_length=16),
     familyEligible: bool = Query(default=False),
     app_data: AppData = Depends(get_app_data),
 ) -> list[CatalogueCarResponse]:
