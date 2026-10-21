@@ -1,5 +1,5 @@
 import react from '@vitejs/plugin-react'
-import { defineConfig } from 'vitest/config'
+import { configDefaults, defineConfig } from 'vitest/config'
 
 // The dev server forwards /api to the FastAPI backend, so the client can use
 // same-origin relative URLs. 127.0.0.1 rather than localhost: on Windows,
@@ -18,5 +18,7 @@ export default defineConfig({
     environment: 'jsdom',
     setupFiles: ['./src/test/setup.ts'],
     globals: true,
+    // e2e/ holds the Playwright suite (npm run test:e2e), not Vitest tests.
+    exclude: [...configDefaults.exclude, 'e2e/**'],
   },
 })

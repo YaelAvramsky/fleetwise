@@ -105,6 +105,71 @@ function Summary({
   }
 }
 
+type CarSituation = Extract<CurrentSituation, { kind: 'catalogue_car' | 'resolved_vehicle' }>
+
+function needsParticipation(current: CurrentSituation | null): current is CarSituation {
+  return (
+    (current?.kind === 'catalogue_car' || current?.kind === 'resolved_vehicle') &&
+    current.participation == null
+  )
+}
+
+// The car is already settled (possibly by the rep), so only the missing amount is
+// asked for: re-identifying it through "change" would discard that identification.
+function MissingParticipation({
+  current,
+  disabled,
+  onSave,
+}: {
+  current: CarSituation
+  disabled: boolean
+  onSave: (current: CurrentSituationInput) => Promise<void>
+}) {
+  const [value, setValue] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const amount = amountOrNull(value)
+  const valid = amount !== null && isValidAmount(value)
+
+  async function handleSubmit(event: FormEvent) {
+    event.preventDefault()
+    if (!valid) return
+    setBusy(true)
+    setError(null)
+    try {
+      await onSave({ ...current, participation: amount })
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : String(err))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <form className="inline-fields" onSubmit={handleSubmit} noValidate>
+      <label>
+        {he.current.participation}
+        <input
+          type="text"
+          inputMode="decimal"
+          dir="ltr"
+          value={value}
+          aria-invalid={isValidAmount(value) ? undefined : true}
+          onChange={(event) => setValue(event.target.value)}
+        />
+      </label>
+      <button type="submit" disabled={!valid || busy || disabled}>
+        {busy ? he.current.saving : he.current.saveParticipation}
+      </button>
+      {error && (
+        <p className="field-error" role="alert">
+          {error}
+        </p>
+      )}
+    </form>
+  )
+}
+
 function CandidateList({ rows }: { rows: VehicleRow[] }) {
   return (
     <ul className="candidate-list">
@@ -252,7 +317,12 @@ export function CurrentCarPicker({ current, todayLabel, catalogue, disabled, onS
       </div>
 
       {!editing ? (
-        <Summary current={current} todayLabel={todayLabel} catalogue={catalogue} />
+        <>
+          <Summary current={current} todayLabel={todayLabel} catalogue={catalogue} />
+          {needsParticipation(current) && (
+            <MissingParticipation current={current} disabled={disabled} onSave={onSave} />
+          )}
+        </>
       ) : (
         <form className="current-form" onSubmit={handleSave}>
           <fieldset className="mode-select">

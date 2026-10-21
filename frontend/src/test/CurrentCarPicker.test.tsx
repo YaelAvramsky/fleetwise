@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { api } from '../api/client'
-import type { VehicleRow, VehicleSearchResponse } from '../api/types'
+import type { CurrentSituation, VehicleRow, VehicleSearchResponse } from '../api/types'
 import { CurrentCarPicker } from '../components/CurrentCarPicker'
 import { catalogueCar } from './fixtures'
 
@@ -152,5 +152,62 @@ describe('CurrentCarPicker (DATA-11, UIE-05)', () => {
     fireEvent.change(screen.getByLabelText(/ההשתתפות שלך היום ברכב/), { target: { value: '-5' } })
     expect(screen.getByRole('button', { name: 'שמירת המצב היום' })).toBeDisabled()
     expect(onSave).not.toHaveBeenCalled()
+  })
+})
+
+describe('CurrentCarPicker: a settled car with no participation yet', () => {
+  const REP_IDENTIFIED: CurrentSituation = {
+    kind: 'resolved_vehicle',
+    regYear: '2025',
+    vehicleTypeCode: '1',
+    manufacturerCode: '00588',
+    modelCode: '00446',
+    participation: null,
+    equivalentKeys: [],
+    identificationSource: 'rep_answer',
+  }
+
+  function renderSettled(current: CurrentSituation) {
+    const onSave = vi.fn().mockResolvedValue(undefined)
+    render(
+      <CurrentCarPicker current={current} todayLabel={null} catalogue={CATALOGUE} disabled={false} onSave={onSave} />,
+    )
+    return onSave
+  }
+
+  it('asks only for the amount and keeps the rep-identified car as it is', async () => {
+    const onSave = renderSettled(REP_IDENTIFIED)
+    expect(screen.getByText('הרכב זוהה על ידי הנציג')).toBeInTheDocument()
+
+    fireEvent.change(screen.getByLabelText(/ההשתתפות שלך היום ברכב/), { target: { value: '350' } })
+    fireEvent.click(screen.getByRole('button', { name: 'שמירת ההשתתפות' }))
+
+    await waitFor(() => expect(onSave).toHaveBeenCalledWith({ ...REP_IDENTIFIED, participation: '350' }))
+  })
+
+  it('blocks an empty or negative amount', () => {
+    const onSave = renderSettled(REP_IDENTIFIED)
+    const save = screen.getByRole('button', { name: 'שמירת ההשתתפות' })
+    expect(save).toBeDisabled()
+    fireEvent.change(screen.getByLabelText(/ההשתתפות שלך היום ברכב/), { target: { value: '-5' } })
+    expect(save).toBeDisabled()
+    expect(onSave).not.toHaveBeenCalled()
+  })
+
+  it('is not offered once the participation is known, or for a waiver', () => {
+    const { unmount } = render(
+      <CurrentCarPicker
+        current={{ ...REP_IDENTIFIED, participation: '350' }}
+        todayLabel={null}
+        catalogue={CATALOGUE}
+        disabled={false}
+        onSave={vi.fn()}
+      />,
+    )
+    expect(screen.queryByRole('button', { name: 'שמירת ההשתתפות' })).not.toBeInTheDocument()
+    unmount()
+
+    renderSettled({ kind: 'waiver', maintenance: '1500' })
+    expect(screen.queryByRole('button', { name: 'שמירת ההשתתפות' })).not.toBeInTheDocument()
   })
 })

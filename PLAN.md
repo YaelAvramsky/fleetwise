@@ -663,6 +663,14 @@ Deliverable: `PLAN.md`. Gate met: Q1–Q5 are answered (§6.3) and the 2026-10-2
   5. Hebrew UX review checklist.
 - **Acceptance:** `scripts\check.ps1 -Phase 8` exits 0. It runs every earlier suite plus `npx --prefix frontend playwright test`, which asserts the 6 reference values in the UI. The §11 checklist is ticked with evidence. The Hebrew UX checklist is extra evidence, not the gate.
 - **Covers:** DEL-01, BR-14, UIR-03/04, NFR-03.
+- **Implementation notes (2026-10-21), deviations and defects found:**
+  - *Harness.* `frontend/playwright.config.ts` starts two servers on their own ports (8100/5180, never the dev servers): `backend/tests/e2e/server.py` (the real app on a dedicated `fleetwise_e2e` database, migrated and emptied on every run, rep token from `E2E_REP_TOKEN`) and a production build served by `vite preview` with the same `/api` proxy. One worker, no retries: the backend, the database and the rep's question list are shared, and a retry would hide flakiness. The gate runs `npm --prefix frontend run test:e2e` (a `playwright test` script) instead of `npx --prefix frontend playwright test`, because npm sets the working directory the config needs.
+  - *Fabricated-amount E2E.* The shipped ScriptedProvider never fabricates, so the E2E server installs a test-only wrapper (`backend/tests/e2e/provider.py`, unit-tested in `test_e2e_provider.py`) that, on one fixed employee phrase, answers with an ungrounded amount, on the guard's retry too. Everything else is delegated to the ScriptedProvider unchanged, and production code paths are untouched.
+  - *Assertions.* Every expected amount, reason and "למה" line is written out from SPEC.md, not read from the app. UI labels come from `strings.he.ts`. The API is read only for things the screen does not show (question IDs, the count of `continuationFor` rows) and is never used to change state.
+  - *Defect 1 (fixed, regression tests in `tests/agent/test_scripted_provider.py`).* `ScriptedProvider._compose_reply` built its reply from the latest `compare` result in the whole history before looking at the current turn. After an escalation the advisor therefore repeated the disputed alternative's net in the chat (X9/BR-11 violation in the offline demo) and never said the rep was asked; after a CSV search or a `MISSING_REP_CONTACT` rejection it re-asked "what is your car". The reply now follows the current turn's latest tool call. The narrowing question also showed English attribute identifiers (`listPrice`), which are now Hebrew.
+  - *Defect 2 (fixed, Vitest tests in `CurrentCarPicker.test.tsx`).* After the rep identified a non-catalogue car, today still needed the employee's participation (never defaulted), but the screen had no way to enter it: "שינוי" restarts identification and would drop the rep's identification. `CurrentCarPicker` now shows a participation-only field when today's car is settled and its participation is missing. It PATCHes the same car, so `identificationSource: rep_answer` is kept (the backend rule from Phase 7).
+  - *Scope of task 2.* The car → EV, family, waiver → car and car → waiver scenario types are the six reference employees (`reference-employees.spec.ts`), so they are not duplicated. `scenarios.spec.ts` adds the ineligible higher group (X1), the field-role waiver refusal (X4), EV today → EV (X15), the fabricated amount (SEC-07) and recomputing from the alternative picker.
+  - *Hebrew UX review.* `docs/HEBREW_UX_CHECKLIST.md`, extra evidence only (not the gate).
 
 ### Phase 9: Hardening
 - **Tasks:** SEC-04 log redaction; SEC-05 limits and CORS; SEC-06 LLM fault handling; NFR-01 accessibility (axe) and responsive layout; AGENT-12 latency measurement; startup diagnostics; consistent Hebrew error messages.
@@ -832,11 +840,13 @@ Additional scenario tests (non-reference, rule-derived):
 ---
 
 ## 11. Final Acceptance Criteria and Deliverables
-- [ ] All M requirements in §3 pass their checks, with evidence (command output) recorded per phase
-- [ ] §10 reference table reproduced exactly, in tests and visibly in the UI
-- [ ] Employee → rep → resume flow works and survives a refresh (Playwright, green), and every structured question kind resumes deterministically from its typed answer
-- [ ] Today's net uses the same calculation as every alternative (electric bonus and family share included, X15–X17)
-- [ ] Each alternative shows every UIE-02 field with a two-line Hebrew explanation
+Status after Phase 8 (2026-10-21). A box is ticked only where a passing automated check is the evidence. The rest belong to Phases 9–10.
+
+- [ ] All M requirements in §3 pass their checks, with evidence (command output) recorded per phase *(open until Phase 10's final run)*
+- [x] §10 reference table reproduced exactly, in tests and visibly in the UI *(engine goldens, `test_messages_api.py`, `e2e/reference-employees.spec.ts`)*
+- [x] Employee → rep → resume flow works and survives a refresh (Playwright, green), and every structured question kind resumes deterministically from its typed answer *(`e2e/rep-escalation.spec.ts`, `e2e/vehicle-identification.spec.ts`; all three structured kinds in `tests/api/test_rep_resume_flow.py`)*
+- [x] Today's net uses the same calculation as every alternative (electric bonus and family share included, X15–X17) *(engine X15–X17 tests; X15 also in `e2e/scenarios.spec.ts`)*
+- [x] Each alternative shows every UIE-02 field with a two-line Hebrew explanation *(`e2e/reference-employees.spec.ts` checks every row for all six)*
 - [ ] Hebrew RTL on both screens; no layout breakage at 375 px and 1440 px
 - [ ] Source code, README run instructions verified from a clean checkout, `config/rules.json` and `.env.example` with no secrets, `docs/API.md`, `SUMMARY.md` (works / limitations / pilot needs / data sources)
 - [ ] `CLAUDE.md` updated with the real commands

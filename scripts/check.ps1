@@ -88,6 +88,13 @@ $steps = @(
                 "relative to the backend API - commit the regenerated files")
         }
     } }
+    @{ Name = "Playwright E2E (Phase 8 gate)"; Phase = 8; Cmd = {
+        # frontend/playwright.config.ts starts its own backend (tests/e2e/server.py:
+        # fleetwise_e2e database, offline scripted LLM) and a production build on
+        # ports 8100/5180, so it needs the Postgres step above but no dev server.
+        # One-time setup: npx --prefix frontend playwright install chromium
+        npm --prefix $frontendDir run test:e2e
+    } }
 )
 
 foreach ($step in $steps) {
