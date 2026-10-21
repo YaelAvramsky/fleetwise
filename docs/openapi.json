@@ -291,7 +291,8 @@
             "schema": {
               "anyOf": [
                 {
-                  "type": "string"
+                  "type": "string",
+                  "maxLength": 16
                 },
                 {
                   "type": "null"
@@ -403,6 +404,7 @@
             "required": true,
             "schema": {
               "type": "string",
+              "maxLength": 16,
               "title": "Regyear"
             }
           },
@@ -412,6 +414,7 @@
             "required": true,
             "schema": {
               "type": "string",
+              "maxLength": 16,
               "title": "Typecode"
             }
           },
@@ -421,6 +424,7 @@
             "required": true,
             "schema": {
               "type": "string",
+              "maxLength": 16,
               "title": "Manufacturercode"
             }
           },
@@ -430,6 +434,7 @@
             "required": true,
             "schema": {
               "type": "string",
+              "maxLength": 16,
               "title": "Modelcode"
             }
           }
@@ -473,7 +478,8 @@
             "schema": {
               "anyOf": [
                 {
-                  "type": "string"
+                  "type": "string",
+                  "maxLength": 100
                 },
                 {
                   "type": "null"
@@ -489,7 +495,8 @@
             "schema": {
               "anyOf": [
                 {
-                  "type": "string"
+                  "type": "string",
+                  "maxLength": 16
                 },
                 {
                   "type": "null"
@@ -505,7 +512,8 @@
             "schema": {
               "anyOf": [
                 {
-                  "type": "string"
+                  "type": "string",
+                  "maxLength": 16
                 },
                 {
                   "type": "null"
@@ -521,7 +529,8 @@
             "schema": {
               "anyOf": [
                 {
-                  "type": "string"
+                  "type": "string",
+                  "maxLength": 100
                 },
                 {
                   "type": "null"
@@ -537,7 +546,9 @@
             "schema": {
               "anyOf": [
                 {
-                  "type": "integer"
+                  "type": "integer",
+                  "maximum": 10000000,
+                  "minimum": 0
                 },
                 {
                   "type": "null"
@@ -553,7 +564,9 @@
             "schema": {
               "anyOf": [
                 {
-                  "type": "integer"
+                  "type": "integer",
+                  "maximum": 100000,
+                  "minimum": 0
                 },
                 {
                   "type": "null"
@@ -816,6 +829,7 @@
             "anyOf": [
               {
                 "type": "number",
+                "maximum": 99999.0,
                 "minimum": 0.0
               },
               {
@@ -1124,6 +1138,7 @@
               "$ref": "#/components/schemas/AlternativeChoice-Input"
             },
             "type": "array",
+            "maxItems": 25,
             "title": "Alternatives"
           }
         },
@@ -1300,12 +1315,14 @@
           },
           "confirmedRegYear": {
             "type": "string",
+            "maxLength": 16,
             "title": "Confirmedregyear"
           },
           "participation": {
             "anyOf": [
               {
                 "type": "number",
+                "maximum": 99999.0,
                 "minimum": 0.0
               },
               {
@@ -1350,6 +1367,7 @@
           },
           "confirmedRegYear": {
             "type": "string",
+            "maxLength": 16,
             "title": "Confirmedregyear"
           },
           "participation": {
@@ -1404,24 +1422,29 @@
           },
           "regYear": {
             "type": "string",
+            "maxLength": 16,
             "title": "Regyear"
           },
           "vehicleTypeCode": {
             "type": "string",
+            "maxLength": 16,
             "title": "Vehicletypecode"
           },
           "manufacturerCode": {
             "type": "string",
+            "maxLength": 16,
             "title": "Manufacturercode"
           },
           "modelCode": {
             "type": "string",
+            "maxLength": 16,
             "title": "Modelcode"
           },
           "participation": {
             "anyOf": [
               {
                 "type": "number",
+                "maximum": 99999.0,
                 "minimum": 0.0
               },
               {
@@ -1446,6 +1469,7 @@
               "$ref": "#/components/schemas/VehicleKey"
             },
             "type": "array",
+            "maxItems": 50,
             "title": "Equivalentkeys"
           },
           "identificationSource": {
@@ -1478,18 +1502,22 @@
           },
           "regYear": {
             "type": "string",
+            "maxLength": 16,
             "title": "Regyear"
           },
           "vehicleTypeCode": {
             "type": "string",
+            "maxLength": 16,
             "title": "Vehicletypecode"
           },
           "manufacturerCode": {
             "type": "string",
+            "maxLength": 16,
             "title": "Manufacturercode"
           },
           "modelCode": {
             "type": "string",
+            "maxLength": 16,
             "title": "Modelcode"
           },
           "participation": {
@@ -1516,6 +1544,7 @@
               "$ref": "#/components/schemas/VehicleKey"
             },
             "type": "array",
+            "maxItems": 50,
             "title": "Equivalentkeys"
           },
           "identificationSource": {
@@ -1550,6 +1579,7 @@
             "anyOf": [
               {
                 "type": "number",
+                "maximum": 99999.0,
                 "minimum": 0.0
               },
               {
@@ -1826,7 +1856,8 @@
           "group": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "maxLength": 100
               },
               {
                 "type": "null"
@@ -1837,7 +1868,8 @@
           "occupation": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "maxLength": 100
               },
               {
                 "type": "null"
@@ -1857,6 +1889,7 @@
             "anyOf": [
               {
                 "type": "number",
+                "maximum": 1000000.0,
                 "minimum": 0.0
               },
               {
@@ -1872,6 +1905,7 @@
             "anyOf": [
               {
                 "type": "number",
+                "maximum": 1000000.0,
                 "minimum": 0.0
               },
               {
@@ -1887,6 +1921,7 @@
             "anyOf": [
               {
                 "type": "number",
+                "maximum": 1000000.0,
                 "minimum": 0.0
               },
               {
@@ -1934,6 +1969,7 @@
             "anyOf": [
               {
                 "type": "number",
+                "maximum": 50.0,
                 "minimum": 0.0
               },
               {
@@ -1949,6 +1985,7 @@
             "anyOf": [
               {
                 "type": "integer",
+                "maximum": 30.0,
                 "minimum": 0.0
               },
               {
@@ -1968,7 +2005,8 @@
           "group": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "maxLength": 100
               },
               {
                 "type": "null"
@@ -1979,7 +2017,8 @@
           "occupation": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "maxLength": 100
               },
               {
                 "type": "null"
@@ -2065,6 +2104,7 @@
             "anyOf": [
               {
                 "type": "integer",
+                "maximum": 30.0,
                 "minimum": 0.0
               },
               {
@@ -2098,7 +2138,8 @@
           "note": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "maxLength": 2000
               },
               {
                 "type": "null"
@@ -2428,18 +2469,22 @@
         "properties": {
           "regYear": {
             "type": "string",
+            "maxLength": 16,
             "title": "Regyear"
           },
           "vehicleTypeCode": {
             "type": "string",
+            "maxLength": 16,
             "title": "Vehicletypecode"
           },
           "manufacturerCode": {
             "type": "string",
+            "maxLength": 16,
             "title": "Manufacturercode"
           },
           "modelCode": {
             "type": "string",
+            "maxLength": 16,
             "title": "Modelcode"
           }
         },

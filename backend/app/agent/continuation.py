@@ -9,10 +9,13 @@ bug.
 
 from __future__ import annotations
 
+import logging
 import uuid
+from decimal import Decimal, InvalidOperation
 
 from sqlalchemy.orm import Session
 
+from app.agent.amount_format import format_shekel_amounts
 from app.agent.guard import check_output_text, extract_numbers
 from app.agent.llm_factory import get_llm_provider
 from app.agent.llm_port import LLMError, LLMMessage
@@ -21,6 +24,7 @@ from app.agent.prompts import SYSTEM_PROMPT_HE
 from app.api.compute import compute
 from app.api.routers.conversations import _parse_state
 from app.app_data import AppData
+from app.domain.money import to_display
 from app.persistence.orm import RepQuestion
 from app.persistence.repositories import (
     ConversationRepository,
@@ -30,10 +34,19 @@ from app.persistence.repositories import (
 )
 from app.settings import settings
 
+logger = logging.getLogger(__name__)
+
 FALLBACK_TEMPLATE_TEXT = (
     "הנציג/ה השיב/ה והעדכון בוצע. ההשוואה המחושבת מחדש מופיעה כאן למעלה - "
     "אפשר לבדוק את הטבלה, ואם עדיין יש שאלה אני כאן."
 )
+
+
+def _format_answer_amount(raw: object) -> str:
+    try:
+        return f"{to_display(Decimal(str(raw))):,}"
+    except InvalidOperation:
+        return str(raw)
 
 
 def _event_text(question: RepQuestion, state_dict: dict[str, object], app_data: AppData) -> str:
@@ -41,7 +54,7 @@ def _event_text(question: RepQuestion, state_dict: dict[str, object], app_data: 
     result = compute(state, app_data)
 
     if question.kind == "participation_amount":
-        amount = (question.answer or {}).get("amount")
+        amount = _format_answer_amount((question.answer or {}).get("amount"))
         base = f"הנציג/ה השיב/ה: סכום ההשתתפות עודכן ל-{amount} ₪."
     elif question.kind == "vehicle_identification":
         base = "הנציג/ה זיהה/תה את הרכב במדויק והנתון עודכן."
@@ -52,10 +65,10 @@ def _event_text(question: RepQuestion, state_dict: dict[str, object], app_data: 
         base = f"הנציג/ה השיב/ה: {question.answer_note or ''}"
 
     if result.today_net_display is not None:
-        base += f" ההשוואה המחושבת מחדש: היום נטו {result.today_net_display} ₪."
+        base += f" ההשוואה המחושבת מחדש: היום נטו {result.today_net_display:,} ₪."
     for alt in result.alternatives:
         if alt.net_display is not None:
-            base += f" {alt.label}: נטו {alt.net_display} ₪ (הפרש {alt.diff_display:+d} ₪)."
+            base += f" {alt.label}: נטו {alt.net_display:,} ₪ (הפרש {alt.diff_display:+,d} ₪)."
         elif alt.reason:
             base += f" {alt.label or alt.choice}: {alt.reason}"
     return base
@@ -88,20 +101,31 @@ def attempt_continuation(
 
         llm = get_llm_provider(app_data)
         final_text: str | None = None
+        outcome = "reply"
         try:
             response = llm.complete(system=SYSTEM_PROMPT_HE, messages=llm_messages, tools=[])
             candidate = response.text or ""
             grounded = extract_numbers(event_text) | extract_numbers(
                 "\n".join(m.content or "" for m in llm_messages if m.role in ("user", "tool"))
             )
-            if not check_output_text(candidate, grounded):
+            if candidate.strip() and not check_output_text(candidate, grounded):
                 final_text = candidate
-        except LLMError:
-            final_text = None
+            else:
+                outcome = "guard_rejected"
+        except LLMError as exc:
+            outcome = f"llm_error:{type(exc.__cause__ or exc).__name__}"
 
         attempts = conversation.continuation_attempts + 1
         if final_text is None and attempts >= settings.max_continuation_attempts:
             final_text = FALLBACK_TEMPLATE_TEXT
+            outcome += "+template"
+        logger.info(
+            "continuation_attempt conversation=%s question=%s attempt=%d outcome=%s",
+            conversation_id,
+            question_id,
+            attempts,
+            outcome,
+        )
 
         if final_text is None:
             conversations.set_pending_continuation(
@@ -114,7 +138,7 @@ def attempt_continuation(
         messages_repo.append(
             conversation_id,
             role="assistant",
-            content={"text": final_text},
+            content={"text": format_shekel_amounts(final_text)},
             continuation_for=question_id,
         )
         conversations.set_pending_continuation(conversation_id, pending=False)

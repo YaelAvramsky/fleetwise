@@ -324,8 +324,6 @@ def post_message(
     before this request's single transaction commits - a lease lost to a
     concurrent request rolls back everything this call did."""
     conversations = ConversationRepository(db)
-    rep_questions = RepQuestionRepository(db)
-    messages = MessageRepository(db)
     try:
         conversations.require(conversation_id)
     except NotFoundError as exc:
@@ -335,14 +333,40 @@ def post_message(
 
     lease = conversations.acquire_turn_lease(conversation_id, settings.turn_lease_seconds)
     db.commit()
-    if not lease.acquired:
+    if not lease.acquired or lease.token is None:
         raise ApiError(409, "CONVERSATION_BUSY", "רגע, אני עוד עונה - נסה/י שוב בעוד כמה שניות")
+    lease_token = lease.token
+
+    try:
+        return _run_employee_turn(
+            conversation_id, body.text, lease_token, db=db, app_data=app_data
+        )
+    except Exception:
+        # SEC-06: a failed turn stores nothing and must not leave the
+        # conversation locked until the lease expires (409 for every retry).
+        db.rollback()
+        conversations.release_turn_lease(conversation_id, lease_token)
+        db.commit()
+        raise
+
+
+def _run_employee_turn(
+    conversation_id: uuid.UUID,
+    text: str,
+    lease_token: uuid.UUID,
+    *,
+    db: Session,
+    app_data: AppData,
+) -> ConversationResponse:
+    conversations = ConversationRepository(db)
+    rep_questions = RepQuestionRepository(db)
+    messages = MessageRepository(db)
 
     conversation = conversations.require(conversation_id)
     current_state = _parse_state(conversation.state)
     new_state, pending_questions = run_turn(
         conversation_id,
-        body.text,
+        text,
         db=db,
         app_data=app_data,
         conversation_state=current_state,
@@ -370,7 +394,7 @@ def post_message(
             "STATE_VERSION_CONFLICT", "השיחה השתנתה על ידי בקשה אחרת - יש לטעון מחדש ולנסות שוב"
         ) from exc
 
-    released = conversations.release_turn_lease(conversation_id, lease.token)  # type: ignore[arg-type]
+    released = conversations.release_turn_lease(conversation_id, lease_token)
     if not released:
         # The lease expired and was reclaimed by another worker mid-turn -
         # discard every write this request made (PER-05 step 4's fencing).

@@ -1,4 +1,5 @@
 from pathlib import Path
+from typing import Literal
 
 from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -48,8 +49,16 @@ class Settings(BaseSettings):
     vou_csv_path: str = str(_REPO_ROOT / _VOU_CSV_FILENAME)
     challenge_xlsx_path: str = str(_REPO_ROOT / _CHALLENGE_XLSX_FILENAME)
 
-    # CORS
+    # CORS (SEC-05): exact frontend origins; a wildcard is refused at startup.
     cors_origins: list[str] = ["http://localhost:5173"]
+
+    # SEC-05: requests with a larger declared body are refused with 413
+    # before any parsing. The largest legitimate body is a 4,000-character
+    # chat message.
+    max_request_body_bytes: int = Field(default=65_536, gt=0)
+
+    # SEC-04: level of the app's own log lines (IDs and event types only).
+    log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
 
     # Turn lease / continuation timing (PER-05, A26)
     turn_lease_seconds: int = 90
@@ -59,6 +68,9 @@ class Settings(BaseSettings):
     # Agent (Phase 5): the per-turn tool-call step cap (AGENT-12's loop-step
     # cap) - not a business rule, so it is not read from config/rules.json.
     agent_max_tool_steps: int = 6
+    # AGENT-12: no new LLM call starts after this many seconds of one turn.
+    # Startup checks that the budget plus one LLM timeout fits in the lease.
+    agent_turn_budget_seconds: float = Field(default=60.0, gt=0)
 
 
 settings = Settings()

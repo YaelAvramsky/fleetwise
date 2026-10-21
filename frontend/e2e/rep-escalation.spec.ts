@@ -20,7 +20,7 @@ import {
 // the participation of the car they asked about, the rep answers in their own
 // screen, and the employee's comparison resumes from the same point - in two
 // employee tabs at once, with exactly one follow-up message, across refreshes.
-const QUESTION_TEXT = 'העובד/ת מערער/ת על סכום ההשתתפות עבור CAR-10'
+const QUESTION_TEXT = 'העובד/ת מערער/ת על סכום ההשתתפות עבור ATTO 3 (2025)'
 const REP_ANSWER_TEXT = 'סכום ההשתתפות: 350 ₪ · הערה: בתוקף מ-1/1'
 
 async function expectPending(page: Page) {
@@ -94,9 +94,11 @@ test('employee disputes the participation, the rep answers, the employee resumes
   await expect(repPage).toHaveURL(new RegExp(`[?&]q=${questionId}`))
 
   const questionContext = repPage.getByRole('region', { name: rep.contextTitle })
-  await expect(contextValue(repPage, rep.contextFields.scenario)).toHaveText(rep.scenarioAlt('CAR-10'))
+  await expect(contextValue(repPage, rep.contextFields.scenario)).toHaveText(rep.scenarioAlt('ATTO 3 (2025)'))
   await expect(contextValue(repPage, rep.contextFields.carLabel)).toHaveText('ATTO 3 (2025)')
   await expect(contextValue(repPage, rep.contextFields.group)).toHaveText('ג')
+  // The rep reads car names, never the internal catalogue id.
+  await expect(repPage.getByText(/CAR-\d/)).toHaveCount(0)
   // UIR-05/SEC-02: no salary data reaches the rep screen.
   await expect(repPage.getByText(/18,?500/)).toHaveCount(0)
   await expect(questionContext).not.toContainText(rep.employeeNumber)

@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import type { ConversationResponse, Occupation, ProfileInput, ProfileState } from '../api/types'
+import { formatDecimal, plainDecimal } from '../format'
 import { he } from '../strings.he'
 import { groupsFrom } from '../viewModel'
 
@@ -35,17 +36,24 @@ interface ProfileCardProps {
 }
 
 function toForm(profile: ProfileState): FormValues {
+  const number = (value: string | null | undefined) => (value == null ? '' : plainDecimal(value))
   return {
     group: profile.group ?? '',
     occupation: profile.occupation ?? '',
-    baseSalary: profile.baseSalary ?? '',
-    commissions: profile.commissions ?? '',
-    bonus: profile.bonus ?? '',
-    pensionRatePercent: profile.pensionRatePercent ?? '',
-    studyFundRatePercent: profile.studyFundRatePercent ?? '',
-    creditPoints: profile.creditPoints ?? '',
+    baseSalary: number(profile.baseSalary),
+    commissions: number(profile.commissions),
+    bonus: number(profile.bonus),
+    pensionRatePercent: number(profile.pensionRatePercent),
+    studyFundRatePercent: number(profile.studyFundRatePercent),
+    creditPoints: number(profile.creditPoints),
     childrenUpToMaxAge: profile.childrenUpToMaxAge == null ? '' : String(profile.childrenUpToMaxAge),
   }
+}
+
+const NUMERIC_FIELD_SET = new Set<string>(NUMERIC_FIELDS)
+
+function displayValue(field: keyof FormValues, value: string): string {
+  return NUMERIC_FIELD_SET.has(field) ? formatDecimal(value) : value
 }
 
 function validate(values: FormValues): Partial<Record<NumericField, string>> {
@@ -155,7 +163,7 @@ export function ProfileCard({ profile, consistency, occupations, disabled, onSav
                 {fieldValue(field) === '' ? (
                   <span className="muted">{he.profile.missing}</span>
                 ) : (
-                  <bdi>{fieldValue(field)}</bdi>
+                  <bdi>{displayValue(field, fieldValue(field))}</bdi>
                 )}
               </dd>
             </div>

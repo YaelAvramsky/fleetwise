@@ -21,6 +21,12 @@ from app.data.vou_csv import VehicleNotFound, VouRow
 
 router = APIRouter(prefix="/api/vehicles", tags=["vehicles"])
 
+# SEC-05 input sanity bounds (not business rules).
+_MAX_CODE = 16
+_MAX_TEXT = 100
+_MAX_LIST_PRICE = 10_000_000
+_MAX_VALUE_OF_USE = 100_000
+
 
 def _row_response(row: VouRow) -> VehicleRowResponse:
     return VehicleRowResponse(
@@ -39,10 +45,10 @@ def _row_response(row: VouRow) -> VehicleRowResponse:
 
 @router.get("/value-of-use", response_model=VehicleRowResponse)
 def get_value_of_use(
-    regYear: str = Query(...),
-    typeCode: str = Query(...),
-    manufacturerCode: str = Query(...),
-    modelCode: str = Query(...),
+    regYear: str = Query(..., max_length=_MAX_CODE),
+    typeCode: str = Query(..., max_length=_MAX_CODE),
+    manufacturerCode: str = Query(..., max_length=_MAX_CODE),
+    modelCode: str = Query(..., max_length=_MAX_CODE),
     app_data: AppData = Depends(get_app_data),
 ) -> VehicleRowResponse:
     try:
@@ -58,12 +64,12 @@ def get_value_of_use(
 
 @router.get("/search", response_model=VehicleSearchResponse)
 def search(
-    q: str | None = Query(default=None),
-    regYear: str | None = Query(default=None),
-    typeCode: str | None = Query(default=None),
-    modelDescription: str | None = Query(default=None),
-    listPrice: int | None = Query(default=None),
-    valueOfUse: int | None = Query(default=None),
+    q: str | None = Query(default=None, max_length=_MAX_TEXT),
+    regYear: str | None = Query(default=None, max_length=_MAX_CODE),
+    typeCode: str | None = Query(default=None, max_length=_MAX_CODE),
+    modelDescription: str | None = Query(default=None, max_length=_MAX_TEXT),
+    listPrice: int | None = Query(default=None, ge=0, le=_MAX_LIST_PRICE),
+    valueOfUse: int | None = Query(default=None, ge=0, le=_MAX_VALUE_OF_USE),
     app_data: AppData = Depends(get_app_data),
 ) -> VehicleSearchResponse:
     index = app_data.vou_index

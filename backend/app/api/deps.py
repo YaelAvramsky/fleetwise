@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import secrets
 from collections.abc import Iterator
 
 from fastapi import Header, Request
@@ -39,6 +40,10 @@ def get_session_factory(request: Request) -> sessionmaker[Session]:
 
 def require_rep_token(x_rep_token: str | None = Header(default=None)) -> None:
     """SEC-03: a shared token from env, sent as a header. Not full auth/RBAC -
-    documented as a pilot gap (PLAN.md A19)."""
-    if x_rep_token != settings.rep_access_token:
-        raise ApiError(401, "UNAUTHORIZED", "טוקן נציג חסר או שגוי")
+    documented as a pilot gap (PLAN.md A19). Compared in constant time; an
+    empty configured token is refused at startup (app.startup_diagnostics)."""
+    expected = settings.rep_access_token
+    if not x_rep_token or not expected or not secrets.compare_digest(
+        x_rep_token.encode(), expected.encode()
+    ):
+        raise ApiError(401, "UNAUTHORIZED", "קוד הגישה לנציג חסר או שגוי")

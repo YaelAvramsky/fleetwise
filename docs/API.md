@@ -15,6 +15,25 @@ uses (AGENT-04). Every other endpoint is, as before, purely deterministic.
 ## Conventions
 
 - **Error envelope** (every non-2xx response): `{"error": {"code": "<SCREAMING_SNAKE_CASE>", "message": "<Hebrew>", "details": {...}}}`.
+  This includes failures no route raises itself:
+
+  | Status | Code | When |
+  |---|---|---|
+  | 404 | `NOT_FOUND` | unknown path |
+  | 405 | `METHOD_NOT_ALLOWED` | unsupported method (the `Allow` header lists the supported ones) |
+  | 413 | `PAYLOAD_TOO_LARGE` | declared `Content-Length` above `MAX_REQUEST_BODY_BYTES` (default 65,536); `details.maxBytes` |
+  | 422 | `VALIDATION_ERROR` | body or query outside its schema, including the input bounds below |
+  | 500 | `INTERNAL_ERROR` | any unexpected exception; the message never includes the exception text (SEC-04) |
+  | 503 | `DATABASE_UNAVAILABLE` | the database cannot be reached |
+- **Input bounds (SEC-05)**, sanity limits rather than business rules: chat message 1-4,000
+  characters after trimming (whitespace-only is rejected); base salary, commissions and bonus ≤
+  1,000,000; credit points ≤ 50; children ≤ 30; participation and maintenance ≤ 99,999 (the rep
+  answer's own bound); group/occupation ≤ 100 characters; vehicle-key fields ≤ 16 characters; at
+  most 25 alternatives and 50 equivalent keys; rep note ≤ 2,000 characters; vehicle search `q` and
+  `modelDescription` ≤ 100 characters, `listPrice` 0-10,000,000, `valueOfUse` 0-100,000.
+- **CORS (SEC-05)**: only the origins in `CORS_ORIGINS` (a `*` stops startup), only `GET`, `POST`,
+  `PATCH` and `PUT`, only the `Content-Type` and `X-Rep-Token` headers, and no credentials (no
+  cookies are used).
 - **Money values**: rendered inline as plain numbers (`netDisplay`, `diffDisplay`) or, in the
   detailed breakdown, as `{"value": "<exact decimal string>", "display": <rounded int>}` — the
   frontend should show `display` and never re-round `value` itself.
@@ -24,8 +43,9 @@ uses (AGENT-04). Every other endpoint is, as before, purely deterministic.
 - **IDs**: conversation and rep-question IDs are UUIDv4, used directly in URLs. There is no
   enumerable integer ID anywhere (SEC-03: the conversation ID doubles as the employee's
   unguessable access token).
-- **Auth**: `/api/rep/*` requires the header `X-Rep-Token: <REP_ACCESS_TOKEN>` (SEC-03). Every
-  other endpoint is unauthenticated — the conversation UUID is the access control.
+- **Auth**: `/api/rep/*` requires the header `X-Rep-Token: <REP_ACCESS_TOKEN>` (SEC-03), compared
+  in constant time; an empty header is always refused, and an empty `REP_ACCESS_TOKEN` stops
+  startup. Every other endpoint is unauthenticated — the conversation UUID is the access control.
 
 ## Conversations
 
@@ -209,6 +229,15 @@ assistant message. 200 with the recomputed `ConversationResponse` (including the
   concurrent request mid-turn; retry the message.
 - 409 `STATE_VERSION_CONFLICT` on a concurrent state write race (rare — a turn already excludes a
   second turn via the lease above; this covers a rep answer landing mid-turn).
+- 500 `INTERNAL_ERROR` if something unexpected fails mid-turn: nothing from the turn is stored and
+  the lease is released, so the next message is accepted at once.
+
+LLM faults are not HTTP errors (SEC-06). A failed, timed-out or empty LLM reply gives a 200 whose
+last assistant message is the Hebrew "service unavailable" text, keeping whatever this turn's tools
+already saved; an unknown tool or malformed tool arguments go back to the model as
+`{"error": "UNKNOWN_TOOL"}` / `{"error": "INVALID_ARGUMENTS", "fields": [...]}`; a turn that reaches
+`AGENT_MAX_TOOL_STEPS` or `AGENT_TURN_BUDGET_SECONDS` (default 60) ends with its own Hebrew text.
+Amounts next to ₪ in the assistant text carry thousands separators (`11,032 ₪`), like the table.
 
 `ask_representative` only ever creates a `rep_questions` row when the deterministic layer itself
 already found something blocked this turn (a missing/disputed participation, a failed
@@ -283,7 +312,8 @@ correctly, and the representative never sees more than UIR-05's allow-list. The 
 Lists questions (default `status=open`; `status` must be `open`, `answered` or `cancelled`,
 otherwise 422), ordered by `createdAt`. Each: `id, kind, questionText, status, createdAt,
 scenario, answeredAt` (`scenario` is the target, e.g. `"today"` / `"alt:CAR-10"`, null for
-`free_text` and `profile_consistency`).
+`free_text` and `profile_consistency`). `questionText` names a car by its label, e.g. "העובד/ת
+מערער/ת על סכום ההשתתפות עבור ATTO 3 (2025)".
 
 ### `GET /api/rep/questions/{id}`
 
@@ -299,7 +329,7 @@ salary data). `repContact` (Q2's employee number) is populated *only* for `kind`
 
 | kind | `context` keys |
 |---|---|
-| `participation_amount` | `scenario` (`"today"` or `"alt:<choice>"`), `choice` (alternatives only), `carLabel`, `group` |
+| `participation_amount` | `scenario` (`"today"` or `"alt:<choice>"`), `carLabel` (e.g. `ATTO 3 (2025)`), `group`. The rep screen shows the car name, never the `CAR-xx` id; questions created before this change may still carry a `choice` key, which the screen does not display |
 | `vehicle_identification` | `scenario`, `statedName` (the make/model text the employee gave), `statedRegYear`, `candidateCount`, `candidates` (up to 25 CSV rows the search matched, same shape as `/api/vehicles/search` candidates) |
 | `profile_consistency` | `statedGroup`, `statedOccupation`, `tableGroup` |
 | `free_text` | none — the question text is the agent's note |

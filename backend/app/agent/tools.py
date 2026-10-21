@@ -17,9 +17,12 @@ message), so the orchestrator seeds it from the persisted tool rows via
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass, field
 from decimal import Decimal, InvalidOperation
 from typing import Any
+
+from pydantic import ValidationError
 
 from app.agent.guard import check_numeric_grounding
 from app.agent.llm_port import ToolSpec
@@ -51,6 +54,20 @@ from app.data.vehicle_resolution import (
 from app.data.vou_csv import VehicleNotFound, VouRow
 from app.domain import eligibility as elig
 from app.domain.eligibility import Eligible, ProfileConsistency
+
+logger = logging.getLogger(__name__)
+
+# What a handler raises when the model sends arguments of the wrong shape or
+# range (SEC-06): reported back as INVALID_ARGUMENTS so the model can correct
+# itself, instead of failing the employee's request.
+_MALFORMED_ARGUMENT_ERRORS = (
+    ValidationError,
+    ValueError,
+    TypeError,
+    KeyError,
+    AttributeError,
+    ArithmeticError,
+)
 
 # How many CSV rows a vehicle_identification question shows the rep; the rep
 # screen can search the CSV for anything beyond that.
@@ -589,13 +606,15 @@ def _handle_ask_representative(args: dict[str, Any], ctx: ToolContext) -> ToolRe
         elif isinstance(scenario, str) and scenario.startswith("alt:"):
             choice = scenario.removeprefix("alt:")
             blocked = any(a.choice == choice for a in ctx.state.alternatives)
+            # The rep sees the car's name, never the internal CAR-xx id; the
+            # id stays in the question's target and the context's scenario.
+            car_label = _catalogue_label(choice, ctx.app_data) or "החלופה"
             context = {
                 "scenario": scenario,
-                "choice": choice,
-                "carLabel": _catalogue_label(choice, ctx.app_data),
+                "carLabel": car_label,
                 "group": ctx.state.profile.group,
             }
-            question_text = f"העובד/ת מערער/ת על סכום ההשתתפות עבור {choice}"
+            question_text = f"העובד/ת מערער/ת על סכום ההשתתפות עבור {car_label}"
         if not blocked:
             return _reject(
                 {"error": "NOT_BLOCKED", "message": "ההשתתפות אינה חסרה ואינה שנויה במחלוקת"}
@@ -803,8 +822,34 @@ TOOL_SPECS: list[ToolSpec] = [
 ]
 
 
+def _invalid_fields(exc: Exception) -> list[str]:
+    if not isinstance(exc, ValidationError):
+        return []
+    return sorted({".".join(str(part) for part in error["loc"]) for error in exc.errors()})
+
+
 def execute_tool(name: str, arguments: dict[str, Any], ctx: ToolContext) -> ToolResult:
     handler = _HANDLERS.get(name)
     if handler is None:
+        logger.warning("agent_tool_rejected error=UNKNOWN_TOOL")
         return _reject({"error": "UNKNOWN_TOOL", "message": f"כלי לא מוכר: {name}"})
-    return handler(arguments, ctx)  # type: ignore[no-any-return]
+    try:
+        return handler(arguments, ctx)  # type: ignore[no-any-return]
+    except ApiError as exc:
+        return _reject({"error": exc.code, "message": exc.message})
+    except _MALFORMED_ARGUMENT_ERRORS as exc:
+        logger.warning(
+            "agent_tool_rejected tool=%s error=INVALID_ARGUMENTS cause=%s",
+            name,
+            type(exc).__name__,
+            exc_info=True,
+        )
+        return _reject(
+            {
+                "error": "INVALID_ARGUMENTS",
+                "message": (
+                    "הארגומנטים לכלי אינם תקינים - יש לתקן לפי הגדרת הכלי או לשאול את העובד/ת"
+                ),
+                "fields": _invalid_fields(exc),
+            }
+        )

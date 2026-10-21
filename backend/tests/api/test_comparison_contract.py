@@ -157,8 +157,8 @@ def test_open_participation_question_withholds_that_alternatives_net_until_answe
             conversation_id=uuid.UUID(conv_id),
             kind="participation_amount",
             target={"scenario": "alt:CAR-10", "field": "participation"},
-            context={"scenario": "alt:CAR-10", "choice": "CAR-10"},
-            question_text="העובד/ת מערער/ת על סכום ההשתתפות עבור CAR-10",
+            context={"scenario": "alt:CAR-10", "carLabel": "ATTO 3 (2025)", "group": "ג"},
+            question_text="העובד/ת מערער/ת על סכום ההשתתפות עבור ATTO 3 (2025)",
         )
         session.commit()
         question_id = question.id

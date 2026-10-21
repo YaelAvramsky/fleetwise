@@ -16,7 +16,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.agent.llm_factory import set_llm_provider_override
-from app.agent.orchestrator import GUARD_FALLBACK_TEXT
+from app.agent.orchestrator import GUARD_FALLBACK_TEXT, LLM_UNAVAILABLE_TEXT
 from app.agent.providers.openai_compatible import OpenAICompatibleProvider
 
 pytestmark = pytest.mark.postgres
@@ -186,6 +186,6 @@ def test_vendor_outage_yields_the_hebrew_fallback_not_a_500(
 
     body = _send(client, E001_MESSAGE)
 
-    assert _last_assistant_text(body) == GUARD_FALLBACK_TEXT
+    assert _last_assistant_text(body) == LLM_UNAVAILABLE_TEXT
     assert len(vendor.bodies) == 3
     assert body["busy"] is False

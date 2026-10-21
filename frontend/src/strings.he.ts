@@ -15,6 +15,7 @@ export const he = {
 
   chat: {
     title: 'שיחה',
+    logLabel: 'הודעות השיחה',
     intro:
       'שלום! ספר/י לי מה מעניין אותך - רכב חשמלי, רכב אחר, מסלול ברוכת ילדים או ויתור על הרכב - ואבדוק מה זה עושה לנטו שלך. נתחיל מקבוצת הזכאות ומשכר הבסיס.',
     inputLabel: 'הודעה ליועץ',
@@ -213,7 +214,6 @@ export const rep = {
   contextHint: 'מוצגים רק הפרטים הדרושים לשאלה - ללא נתוני שכר.',
   contextFields: {
     scenario: 'חלופה / מצב',
-    choice: 'רכב בחלופה',
     carLabel: 'רכב',
     group: 'קבוצת זכאות',
     statedGroup: 'הקבוצה שהעובד/ת מסר/ה',
@@ -224,7 +224,8 @@ export const rep = {
     candidateCount: 'רכבים תואמים במאגר',
   } as Record<string, string>,
   scenarioToday: 'המצב היום',
-  scenarioAlt: (choice: string) => `חלופה: ${choice}`,
+  scenarioAlt: (carLabel: string) => `חלופה: ${carLabel}`,
+  scenarioAltUnnamed: 'חלופה',
   employeeNumber: 'מספר עובד',
   notProvided: 'לא נמסר',
   answer: {

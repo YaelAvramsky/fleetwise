@@ -12,7 +12,9 @@ from app.settings import settings
 config = context.config
 
 if config.config_file_name is not None:
-    fileConfig(config.config_file_name)
+    # Migrations also run inside the app's own process (the test suite, the E2E
+    # server); the default would disable every logger that already exists there.
+    fileConfig(config.config_file_name, disable_existing_loggers=False)
 
 # PER-03: the URL comes from the app's own settings by default, so dev and
 # Alembic never drift apart. Tests point this at a separate database by

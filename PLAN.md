@@ -674,7 +674,26 @@ Deliverable: `PLAN.md`. Gate met: Q1–Q5 are answered (§6.3) and the 2026-10-2
 
 ### Phase 9: Hardening
 - **Tasks:** SEC-04 log redaction; SEC-05 limits and CORS; SEC-06 LLM fault handling; NFR-01 accessibility (axe) and responsive layout; AGENT-12 latency measurement; startup diagnostics; consistent Hebrew error messages.
-- **Acceptance:** `scripts\check.ps1 -Phase 9` exits 0. It includes the SEC-04/05/06 tests and a Playwright + `@axe-core/playwright` test that fails on any serious or critical violation on both screens at 375 px and 1440 px. p95 turn latency is measured with the live provider and reported (AGENT-12 is H, so it is reported, not gated).
+  - *UX findings from Phase 8 (`docs/HEBREW_UX_CHECKLIST.md`):*
+    1. Format profile-card numbers consistently: `18,500` instead of `18500.0`, `6` instead of `6.0`.
+    2. Format monetary amounts in the advisor chat consistently, with thousands separators: `11,032 ₪` instead of `11032 ₪`.
+    3. Replace internal car IDs such as `CAR-10` in rep-facing question titles with user-friendly car names, e.g. `ATTO 3 (2025)`.
+- **Acceptance:** `scripts\check.ps1 -Phase 9` exits 0. It includes the SEC-04/05/06 tests and a Playwright + `@axe-core/playwright` test that fails on any serious or critical violation on both screens at 375 px and 1440 px. p95 turn latency is measured with the live provider and reported (AGENT-12 is H, so it is reported, not gated). The gate also includes tests for the three Phase 8 UX findings:
+  1. The profile card shows every amount, rate and count in display format (for example `18,500`, `0`, `6`, `2.75`), never as a raw decimal string like `18500.0`.
+  2. Every monetary amount in advisor chat text uses thousands separators (for example `11,032 ₪`, `+661 ₪`), matching the comparison table, and the SEC-07 guard still accepts the grounded, formatted amounts.
+  3. No rep-facing question title or context shows an internal car ID such as `CAR-10`; the rep sees the car name (for example `ATTO 3 (2025)`).
+
+  The three items in `docs/HEBREW_UX_CHECKLIST.md` are then ticked.
+- **Implementation notes (2026-10-21), decisions and defects found:**
+  - *SEC-04.* `app/logging_config.py`: the app's own lines are IDs, counts and event types only (`agent_turn`, `agent_llm_error`, `agent_tool_rejected`, `continuation_attempt`, `unhandled_error`, `database_unavailable`, `startup_*`). A `RedactingFilter` on every handler (uvicorn's included) reuses the SEC-08 redactor, keeps UUIDs intact, and prints a traceback's frames (file, line, function) without the exception message or source lines. *Defect (pre-existing, fixed):* `alembic/env.py`'s `fileConfig` disabled every existing logger whenever migrations ran in-process (the test suite, the E2E server), so app logs there were silently lost. *Defect (found by the live latency run, fixed):* the redactor replaced 9-digit runs inside conversation UUIDs.
+  - *SEC-05.* Field bounds in `api/state_schemas.py`/`api/schemas.py`/the vehicle routes (sanity limits, not business rules, so outside `domain/` and the DATA-10 scan); a whitespace-only message is rejected; `BodySizeLimitMiddleware` (413 on a declared `Content-Length` above `MAX_REQUEST_BODY_BYTES`; chunked bodies are a documented pilot item for the reverse proxy); CORS limited to the listed origins, methods and headers, no credentials, `*` refused at startup. *Security defect (fixed):* with `REP_ACCESS_TOKEN=` blank (as `.env.example` ships it), an empty `X-Rep-Token` header matched. A blank token now stops startup, an empty header is always refused, and the comparison is constant-time.
+  - *SEC-06.* Distinct Hebrew replies for an LLM failure/timeout/empty reply (`LLM_UNAVAILABLE_TEXT`; previously the guard's text was reused), the time budget and the step cap. *Defect (fixed):* a tool argument of the wrong shape raised out of the handler, failed the request and left the turn lease held, so the conversation answered 409 for 90 s. `execute_tool` now returns `INVALID_ARGUMENTS` (with the field names) to the model, and `post_message` releases the lease on any failure. The previously untested "provider fails until the template follow-up" path now has a test.
+  - *AGENT-12.* `AGENT_TURN_BUDGET_SECONDS` (default 60): no LLM call starts after it. Startup checks timeout < budget and budget + timeout < lease. `backend/tests/perf/latency.py` measures turns through the real app. *Live result (Gemini `gemini-2.5-flash`, free tier, 18 turns, 8 s pause between turns):* p50 2.8 s, p95 14.2 s, max 14.2 s, but 12 of 18 turns were the outage fallback (HTTP 429 quota), and no conversation reached its reference net. Over the 6 answered turns: p95 = max = 12.4 s. Reported, not gated, and not a valid healthy-provider figure; a paid-account re-run is a pilot item.
+  - *Startup diagnostics.* `app/startup_diagnostics.py`: fail-fast settings checks, warnings for an unreachable or unmigrated database (named by host:port/db, never the password) and for the development rep token, and a `startup_ready` summary line with the data-load time.
+  - *Errors.* One Hebrew envelope for 404/405/413/500/503 (`NOT_FOUND`, `METHOD_NOT_ALLOWED`, `PAYLOAD_TOO_LARGE`, `INTERNAL_ERROR`, `DATABASE_UNAVAILABLE`); previously Starlette's English defaults. The 401 text now uses the screen's own term ("קוד הגישה לנציג").
+  - *NFR-01.* `frontend/e2e/accessibility.spec.ts` (`@axe-core/playwright` 4.14): WCAG 2.1 A/AA, serious or critical fails, both screens empty and populated, at 375 px and 1440 px, plus the dark theme at 1440 px (beyond the plan), and no sideways page scroll. One violation was found and fixed: the scrollable chat log was not keyboard-focusable. It disputes EV3, not ATTO 3, because `rep-escalation.spec.ts` finds its own question by title in the shared database.
+  - *UX findings.* Chat amounts are regrouped by `agent/amount_format.py` after the guard, so the guard's input is unchanged; the system prompt asks for the same format. The rep context no longer carries `choice`.
+  - *Gate.* No new `check.ps1` step: the new tests run in the existing pytest and Playwright steps. The OpenAPI export changed (input bounds), so the no-diff step passes only once the regenerated `docs/openapi.json` is staged.
 
 ### Phase 10: Documentation and deliverables
 - **Tasks:**
@@ -781,9 +800,9 @@ Rules:
 - [ ] No secrets in the repo; `.env.example` only; keys come from env (SEC-01)
 - [ ] No national ID collected; rep sees an allow-listed context per question kind only (SEC-02, UIR-05). The employee number (Q2, fictional in demo data) is entered outside the chat, stored only in `rep_contact`, and never sent to the LLM (SEC-08)
 - [ ] Rep endpoints require a token; conversation IDs are UUIDv4 (SEC-03)
-- [ ] Logs carry IDs and events only, no salary amounts or message text (SEC-04)
-- [ ] Message length and numeric range validation; CORS limited to the frontend origin (SEC-05)
-- [ ] LLM timeout, retry cap and a graceful fallback; the deterministic recompute does not depend on the LLM (SEC-06)
+- [x] Logs carry IDs and events only, no salary amounts or message text (SEC-04) *(Phase 9: `tests/api/test_log_redaction.py`, `tests/unit/test_logging_config.py`)*
+- [x] Message length and numeric range validation; CORS limited to the frontend origin (SEC-05) *(Phase 9: `tests/api/test_api_hardening.py`)*
+- [x] LLM timeout, retry cap and a graceful fallback; the deterministic recompute does not depend on the LLM (SEC-06) *(Phase 9: `tests/api/test_llm_fault_handling.py`)*
 - [ ] Output guard: no ungrounded amounts or eligibility verdicts in assistant text, and no ungrounded profile values (SEC-07)
 - [ ] The LLM receives only redacted messages and compact tool views; the notice is shown; scripted mode makes no external transfer (SEC-08)
 - [ ] Data files validated at startup, failing fast with a clear message (DATA-01/07/09)
@@ -840,14 +859,14 @@ Additional scenario tests (non-reference, rule-derived):
 ---
 
 ## 11. Final Acceptance Criteria and Deliverables
-Status after Phase 8 (2026-10-21). A box is ticked only where a passing automated check is the evidence. The rest belong to Phases 9–10.
+Status after Phase 9 (2026-10-21). A box is ticked only where a passing automated check is the evidence. The rest belong to Phase 10.
 
 - [ ] All M requirements in §3 pass their checks, with evidence (command output) recorded per phase *(open until Phase 10's final run)*
 - [x] §10 reference table reproduced exactly, in tests and visibly in the UI *(engine goldens, `test_messages_api.py`, `e2e/reference-employees.spec.ts`)*
 - [x] Employee → rep → resume flow works and survives a refresh (Playwright, green), and every structured question kind resumes deterministically from its typed answer *(`e2e/rep-escalation.spec.ts`, `e2e/vehicle-identification.spec.ts`; all three structured kinds in `tests/api/test_rep_resume_flow.py`)*
 - [x] Today's net uses the same calculation as every alternative (electric bonus and family share included, X15–X17) *(engine X15–X17 tests; X15 also in `e2e/scenarios.spec.ts`)*
 - [x] Each alternative shows every UIE-02 field with a two-line Hebrew explanation *(`e2e/reference-employees.spec.ts` checks every row for all six)*
-- [ ] Hebrew RTL on both screens; no layout breakage at 375 px and 1440 px
+- [x] Hebrew RTL on both screens; no layout breakage at 375 px and 1440 px *(`src/test/index-html.test.ts`; `e2e/accessibility.spec.ts` checks axe and no sideways scroll at both widths)*
 - [ ] Source code, README run instructions verified from a clean checkout, `config/rules.json` and `.env.example` with no secrets, `docs/API.md`, `SUMMARY.md` (works / limitations / pilot needs / data sources)
 - [ ] `CLAUDE.md` updated with the real commands
 - [ ] Git instructions handed to you; no git operations performed by me

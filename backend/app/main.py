@@ -3,6 +3,7 @@ import contextlib
 import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from time import perf_counter
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -11,6 +12,7 @@ from sqlalchemy import text
 from app.agent.llm_factory import get_llm_provider
 from app.agent.sweeper import sweep_once
 from app.api.errors import register_error_handlers
+from app.api.middleware import BodySizeLimitMiddleware
 from app.api.routers import catalogue as catalogue_router
 from app.api.routers import conversations as conversations_router
 from app.api.routers import groups as groups_router
@@ -23,8 +25,10 @@ from app.data.catalogue import load_catalogue
 from app.data.occupations import load_occupations
 from app.data.startup_validation import run_startup_validation
 from app.data.vou_csv import load_vou_csv
+from app.logging_config import configure_logging
 from app.persistence.db import make_engine, make_session_factory
 from app.settings import settings
+from app.startup_diagnostics import check_database, check_settings, log_warnings
 
 logger = logging.getLogger(__name__)
 
@@ -50,11 +54,18 @@ def create_app(*, database_url: str | None = None) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        # Here, not at import: uvicorn sets up its own log handlers before the
+        # lifespan runs, and the redacting filter must be on those too (SEC-04).
+        configure_logging(settings.log_level)
+        config_warnings = check_settings(settings)
+
+        load_started = perf_counter()
         rules = load_rules_config(settings.rules_config_path)
         vou_index = load_vou_csv(settings.vou_csv_path)
         catalogue = load_catalogue(settings.challenge_xlsx_path)
         occupations = load_occupations(settings.challenge_xlsx_path)
         warnings = run_startup_validation(catalogue, vou_index, rules)
+        load_ms = round((perf_counter() - load_started) * 1000)
 
         app.state.data = AppData(
             rules=rules,
@@ -68,6 +79,23 @@ def create_app(*, database_url: str | None = None) -> FastAPI:
         # Fail fast on a misconfigured LLM_PROVIDER/LLM_MODEL/key (LLM-02),
         # instead of on the first chat message.
         get_llm_provider(app.state.data)
+
+        log_warnings(
+            config_warnings
+            + [f"{w.code}: {w.message}" for w in warnings]
+            + check_database(resolved_database_url)
+        )
+        logger.info(
+            "startup_ready rules_version=%s vehicles=%d catalogue=%d occupations=%d "
+            "data_warnings=%d llm_provider=%s data_load_ms=%d",
+            rules.version,
+            len(vou_index),
+            len(catalogue),
+            len(occupations),
+            len(warnings),
+            settings.llm_provider.strip().lower(),
+            load_ms,
+        )
         sweep_task = asyncio.create_task(_sweep_loop())
         yield
         sweep_task.cancel()
@@ -77,12 +105,16 @@ def create_app(*, database_url: str | None = None) -> FastAPI:
 
     app = FastAPI(title="FleetWise API", version="0.1.0", lifespan=lifespan)
 
+    app.add_middleware(BodySizeLimitMiddleware, max_bytes=settings.max_request_body_bytes)
+    # SEC-05: only the frontend origins, only the methods and headers the
+    # frontend sends. Added last so it is outermost and a 413 still carries
+    # CORS headers. No cookies are used, so credentials are not allowed.
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origins,
-        allow_credentials=True,
-        allow_methods=["*"],
-        allow_headers=["*"],
+        allow_credentials=False,
+        allow_methods=["GET", "POST", "PATCH", "PUT"],
+        allow_headers=["Content-Type", "X-Rep-Token"],
     )
 
     register_error_handlers(app)
