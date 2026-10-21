@@ -47,7 +47,7 @@ SECRET_PATTERNS = [
     re.compile(r"AIza[0-9A-Za-z\-_]{35}"),  # Google (Gemini) API key
     re.compile(r"gsk_[A-Za-z0-9]{20,}"),  # Groq
     re.compile(r"sk-or-[A-Za-z0-9\-_]{20,}"),  # OpenRouter
-    re.compile(r"(GEMINI|GROQ|OPENROUTER)_API_KEY=[ \t]*\S{10,}"),
+    re.compile(r"(GEMINI|GROQ|OPENROUTER|OPENAI_COMPATIBLE)_API_KEY=[ \t]*\S{10,}"),
     re.compile(r"REP_ACCESS_TOKEN=[ \t]*\S{10,}"),
     re.compile(r"-----BEGIN (RSA |EC |OPENSSH |DSA |)?PRIVATE KEY-----"),
 ]

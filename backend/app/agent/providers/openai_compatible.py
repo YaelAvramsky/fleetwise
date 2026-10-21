@@ -1,7 +1,8 @@
 """One live provider for every vendor that exposes an OpenAI-compatible Chat
 Completions endpoint with function calling - Gemini, OpenRouter and Groq
-today (PLAN.md Phase 11a). Which vendor it talks to is pure configuration
-(base URL, key, model), chosen in ``llm_factory.py``.
+(PLAN.md Phase 11a), or any endpoint set in ``OPENAI_COMPATIBLE_BASE_URL``.
+Which vendor it talks to is pure configuration (base URL, key, model), chosen
+in ``llm_factory.py``.
 
 Talks plain HTTP through ``httpx`` rather than the ``openai`` SDK so Gemini's
 non-standard ``tool_calls[i].extra_content`` (its thought signature) survives

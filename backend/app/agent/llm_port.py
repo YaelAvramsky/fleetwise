@@ -1,7 +1,7 @@
 """Provider-agnostic LLM boundary (AGENT-09, D1). The orchestrator, tools and
 guard modules depend only on this protocol - swapping ``ScriptedProvider`` for
 ``AnthropicProvider`` or ``OpenAICompatibleProvider`` (Gemini, OpenRouter,
-Groq) touches no other file in ``app/agent``.
+Groq or a custom endpoint) touches no other file in ``app/agent``.
 
 A turn is modelled as a strict alternation: the model either returns final
 text, or exactly one tool call that the orchestrator must execute before

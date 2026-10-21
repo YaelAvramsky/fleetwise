@@ -164,11 +164,12 @@ Every backend setting comes from the environment or `.env` (`backend/app/setting
 | `REP_ACCESS_TOKEN` | `dev-rep-token` if the line is absent | Shared code for `/api/rep/*` (`X-Rep-Token` header). An empty value stops startup. The development default logs a warning |
 | `DATABASE_URL` | `postgresql+psycopg://fleetwise:fleetwise@localhost:5433/fleetwise` | App and Alembic database |
 | `TEST_DATABASE_URL` | same server, database `fleetwise_test` | Test database, created and migrated by the test suite. Never used by the app |
-| `LLM_PROVIDER` | `scripted` | `scripted`, `anthropic`, `gemini`, `openrouter` or `groq` (see "LLM provider") |
+| `LLM_PROVIDER` | `scripted` | `scripted`, `anthropic`, `gemini`, `openrouter`, `groq` or `openai_compatible` (see "LLM provider") |
 | `LLM_MODEL` | — | Model ID for live providers |
 | `LLM_TIMEOUT_SECONDS` / `LLM_MAX_TOKENS` | `20` / `1024` | Per-call limits for every live provider |
 | `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL` | —, `claude-sonnet-5` | Anthropic |
 | `GEMINI_API_KEY`, `OPENROUTER_API_KEY`, `GROQ_API_KEY` | — | The other live providers |
+| `OPENAI_COMPATIBLE_BASE_URL`, `OPENAI_COMPATIBLE_API_KEY` | — | Endpoint and key for `LLM_PROVIDER=openai_compatible` |
 | `RULES_CONFIG_PATH` | `config/rules.json` | Rules config (see "Swapping the data for a pilot") |
 | `CHALLENGE_XLSX_PATH` | the supplied Excel at the repo root | Catalogue and occupations |
 | `VOU_CSV_PATH` | the supplied CSV at the repo root | Tax Authority value-of-use database |
@@ -241,6 +242,8 @@ tests are expected to fail, because the reference numbers belong to the sample d
 - `gemini`, `openrouter`, `groq`: one adapter, `app/agent/providers/openai_compatible.py`, for any
   vendor with an OpenAI-compatible Chat Completions endpoint. The vendor's base URL comes from a
   registry in `app/agent/llm_factory.py`. Adding another such vendor is one entry there.
+- `openai_compatible`: the same adapter pointed at any other endpoint of that kind, with the
+  base URL taken from `OPENAI_COMPATIBLE_BASE_URL` instead of the registry.
 
 Switching provider is configuration only. Set these in `.env` and restart the backend (the
 provider is built once at startup):
@@ -252,9 +255,11 @@ provider is built once at startup):
 | Google Gemini | `gemini` | `GEMINI_API_KEY` | required, e.g. `gemini-3.5-flash` |
 | OpenRouter | `openrouter` | `OPENROUTER_API_KEY` | required, a tool-calling model ID |
 | Groq | `groq` | `GROQ_API_KEY` | required, e.g. `openai/gpt-oss-120b` |
+| Other OpenAI-compatible endpoint | `openai_compatible` | `OPENAI_COMPATIBLE_BASE_URL`, `OPENAI_COMPATIBLE_API_KEY` | required, a tool-calling model ID |
 
-- **Fail fast, never fall back.** An unknown `LLM_PROVIDER`, a missing or blank key, or a missing
-  `LLM_MODEL` stops the backend at startup with an error naming the variable. A live provider
+- **Fail fast, never fall back.** An unknown `LLM_PROVIDER`, a missing or blank key, a missing
+  `LLM_MODEL`, or a missing or non-`https` `OPENAI_COMPATIBLE_BASE_URL` (plain `http` is accepted
+  only for `localhost`) stops the backend at startup with an error naming the variable. A live provider
   never silently turns into `scripted`.
 - **Vendors retire models.** A model can still appear in the vendor's model list and answer
   HTTP 404. As of 2026-10-21, Google returns 404 for `gemini-2.5-flash` on new keys
@@ -268,11 +273,16 @@ provider is built once at startup):
   warning (provider, model, status, attempt; never the key, the prompt or the vendor's body), and
   the employee gets a Hebrew "service unavailable" message. HTTP 429/5xx and connection errors
   are retried at most twice. Timeouts and other 4xx errors are not retried.
+- **Slow endpoints need a longer timeout.** A `ReadTimeout` in the `LLM call failed` line means
+  one call took longer than `LLM_TIMEOUT_SECONDS`. Raise it together with `TURN_LEASE_SECONDS`:
+  startup requires `AGENT_TURN_BUDGET_SECONDS + LLM_TIMEOUT_SECONDS < TURN_LEASE_SECONDS`, e.g.
+  `LLM_TIMEOUT_SECONDS=45` with `TURN_LEASE_SECONDS=120`.
 - **Tests never call a live provider.** `backend/tests/conftest.py` pins the suite to `scripted`,
   whatever `.env` says. The live adapters are tested against mocked HTTP.
 - **Data handling (SEC-08).** In live mode the redacted conversation goes to the chosen vendor.
   Free tiers may use inputs for training (Google's free Gemini tier does). That is acceptable
-  only for this project's fictional demo data. See SUMMARY.md, "LLM data flow".
+  only for this project's fictional demo data. With `openai_compatible`, the data goes to whoever
+  runs that endpoint, under that operator's terms. See SUMMARY.md, "LLM data flow".
 
 In every mode, the agent's tools end in `app/domain/` and `app/data/`, so the model never computes
 a number or decides eligibility (AGENT-04). The agent never asks for a name, ID number, phone or

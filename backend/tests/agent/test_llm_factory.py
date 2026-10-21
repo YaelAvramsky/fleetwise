@@ -29,7 +29,14 @@ FAKE_KEY = "test-key-0123456789-not-real"
 def _fresh_factory(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     set_llm_provider_override(None)
     monkeypatch.setattr(settings, "llm_model", None)
-    for key in ("anthropic_api_key", "gemini_api_key", "openrouter_api_key", "groq_api_key"):
+    for key in (
+        "anthropic_api_key",
+        "gemini_api_key",
+        "openrouter_api_key",
+        "groq_api_key",
+        "openai_compatible_api_key",
+        "openai_compatible_base_url",
+    ):
         monkeypatch.setattr(settings, key, None)
     yield
     set_llm_provider_override(None)
@@ -112,6 +119,7 @@ def test_unknown_provider_fails_instead_of_falling_back(
         ("gemini", "gemini_api_key", "GEMINI_API_KEY"),
         ("openrouter", "openrouter_api_key", "OPENROUTER_API_KEY"),
         ("groq", "groq_api_key", "GROQ_API_KEY"),
+        ("openai_compatible", "openai_compatible_api_key", "OPENAI_COMPATIBLE_API_KEY"),
     ],
 )
 @pytest.mark.parametrize("key_value", [None, SecretStr(""), SecretStr("   ")])
@@ -123,7 +131,13 @@ def test_missing_or_blank_key_names_the_env_var(
     env_var: str,
     key_value: SecretStr | None,
 ) -> None:
-    _configure(monkeypatch, llm_provider=provider, llm_model="m", **{key_setting: key_value})
+    _configure(
+        monkeypatch,
+        llm_provider=provider,
+        llm_model="m",
+        openai_compatible_base_url="https://llm.example.com/v1",
+        **{key_setting: key_value},
+    )
     with pytest.raises(LLMConfigError, match=env_var):
         get_llm_provider(app_data)
 
@@ -137,6 +151,73 @@ def test_openai_compatible_vendor_requires_llm_model(
     )
     with pytest.raises(LLMConfigError, match="LLM_MODEL"):
         get_llm_provider(app_data)
+
+
+@pytest.mark.parametrize(
+    ("configured", "expected"),
+    [
+        ("https://llm.example.com/v1", "https://llm.example.com/v1/"),
+        ("  https://llm.example.com/v1/  ", "https://llm.example.com/v1/"),
+        ("http://localhost:11434/v1", "http://localhost:11434/v1/"),
+        ("http://127.0.0.1:8080/v1", "http://127.0.0.1:8080/v1/"),
+    ],
+)
+def test_openai_compatible_endpoint_comes_from_env(
+    monkeypatch: pytest.MonkeyPatch, app_data: AppData, configured: str, expected: str
+) -> None:
+    _configure(
+        monkeypatch,
+        llm_provider="openai_compatible",
+        llm_model="some-model",
+        openai_compatible_base_url=configured,
+        openai_compatible_api_key=SecretStr(FAKE_KEY),
+    )
+    built = get_llm_provider(app_data)
+    assert isinstance(built, OpenAICompatibleProvider)
+    assert built.name == "openai_compatible"
+    assert built.model == "some-model"
+    assert str(built._client.base_url) == expected
+    assert built._client.headers["Authorization"] == f"Bearer {FAKE_KEY}"
+
+
+@pytest.mark.parametrize("base_url", [None, "", "   "])
+def test_openai_compatible_requires_a_base_url(
+    monkeypatch: pytest.MonkeyPatch, app_data: AppData, base_url: str | None
+) -> None:
+    _configure(
+        monkeypatch,
+        llm_provider="openai_compatible",
+        llm_model="m",
+        openai_compatible_base_url=base_url,
+        openai_compatible_api_key=SecretStr(FAKE_KEY),
+    )
+    with pytest.raises(LLMConfigError, match="OPENAI_COMPATIBLE_BASE_URL"):
+        get_llm_provider(app_data)
+
+
+@pytest.mark.parametrize(
+    "base_url",
+    [
+        "http://llm.example.com/v1",
+        "ftp://llm.example.com/v1",
+        "llm.example.com/v1",
+        "https:///v1",
+        "http://[::1",
+    ],
+)
+def test_openai_compatible_refuses_an_insecure_or_invalid_base_url(
+    monkeypatch: pytest.MonkeyPatch, app_data: AppData, base_url: str
+) -> None:
+    _configure(
+        monkeypatch,
+        llm_provider="openai_compatible",
+        llm_model="m",
+        openai_compatible_base_url=base_url,
+        openai_compatible_api_key=SecretStr(FAKE_KEY),
+    )
+    with pytest.raises(LLMConfigError, match="OPENAI_COMPATIBLE_BASE_URL") as excinfo:
+        get_llm_provider(app_data)
+    assert base_url not in str(excinfo.value)
 
 
 def test_anthropic_falls_back_to_anthropic_model_when_llm_model_unset(
@@ -200,6 +281,7 @@ def test_settings_repr_masks_api_keys() -> None:
         gemini_api_key=FAKE_KEY,
         openrouter_api_key=FAKE_KEY,
         groq_api_key=FAKE_KEY,
+        openai_compatible_api_key=FAKE_KEY,
         anthropic_api_key=FAKE_KEY,
     )
     assert FAKE_KEY not in repr(configured)

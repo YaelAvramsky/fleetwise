@@ -14,6 +14,7 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass
 
+import httpx
 from pydantic import SecretStr
 
 from app.agent.llm_port import LLMPort
@@ -31,9 +32,10 @@ class LLMConfigError(RuntimeError):
 
 @dataclass(frozen=True, slots=True)
 class _OpenAICompatibleVendor:
-    base_url: str
     key_setting: str
     key_env_var: str
+    # None: the endpoint is not a known vendor, so it comes from OPENAI_COMPATIBLE_BASE_URL.
+    base_url: str | None = None
 
 
 # Adding another OpenAI-compatible vendor is one entry here.
@@ -53,7 +55,13 @@ _OPENAI_COMPATIBLE_VENDORS: dict[str, _OpenAICompatibleVendor] = {
         key_setting="groq_api_key",
         key_env_var="GROQ_API_KEY",
     ),
+    "openai_compatible": _OpenAICompatibleVendor(
+        key_setting="openai_compatible_api_key",
+        key_env_var="OPENAI_COMPATIBLE_API_KEY",
+    ),
 }
+
+_LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
 
 SUPPORTED_PROVIDERS: tuple[str, ...] = ("scripted", "anthropic", *_OPENAI_COMPATIBLE_VENDORS)
 
@@ -82,6 +90,28 @@ def _require_key(value: SecretStr | None, env_var: str, provider: str) -> str:
     if not key:
         raise LLMConfigError(f"LLM_PROVIDER={provider} but {env_var} is not set (see .env.example)")
     return key
+
+
+def _configured_base_url(provider: str) -> str:
+    raw = (settings.openai_compatible_base_url or "").strip()
+    if not raw:
+        raise LLMConfigError(
+            f"LLM_PROVIDER={provider} requires OPENAI_COMPATIBLE_BASE_URL (see .env.example)"
+        )
+    # The URL itself is never echoed: a proxy URL can embed a token.
+    try:
+        url = httpx.URL(raw)
+    except httpx.InvalidURL as exc:
+        raise LLMConfigError("OPENAI_COMPATIBLE_BASE_URL is not a valid URL") from exc
+    # The API key travels in a header, so it must not cross the network in clear text;
+    # plain http is allowed only for a model server on this machine.
+    if not url.host or not (
+        url.scheme == "https" or (url.scheme == "http" and url.host in _LOOPBACK_HOSTS)
+    ):
+        raise LLMConfigError(
+            "OPENAI_COMPATIBLE_BASE_URL must be an https:// URL (http:// only for localhost)"
+        )
+    return raw
 
 
 def _configured_model() -> str | None:
@@ -119,6 +149,7 @@ def _build_provider(app_data: AppData) -> LLMPort:
     from app.agent.providers.openai_compatible import OpenAICompatibleProvider
 
     api_key = _require_key(getattr(settings, vendor.key_setting), vendor.key_env_var, provider_name)
+    base_url = vendor.base_url or _configured_base_url(provider_name)
     vendor_model = _configured_model()
     if vendor_model is None:
         raise LLMConfigError(
@@ -128,7 +159,7 @@ def _build_provider(app_data: AppData) -> LLMPort:
     logger.info("LLM provider=%s model=%s", provider_name, vendor_model)
     return OpenAICompatibleProvider(
         name=provider_name,
-        base_url=vendor.base_url,
+        base_url=base_url,
         api_key=api_key,
         model=vendor_model,
         timeout_seconds=settings.llm_timeout_seconds,
