@@ -60,6 +60,12 @@ _MISSING_FIELD_QUESTIONS: dict[str, str] = {
 
 _FAMILY_CAR_NAMES = {"CARNIVAL": "CAR-19", "SANTA FE": "CAR-20"}
 
+_NARROWING_ATTRIBUTE_LABELS: dict[str, str] = {
+    "modelDescription": "תאור הדגם",
+    "listPrice": "מחיר המחירון",
+    "valueOfUse": "שווי השימוש מהתלוש",
+}
+
 
 def _new_call(name: str, arguments: dict[str, object]) -> ToolCall:
     return ToolCall(id=uuid.uuid4().hex[:8], name=name, arguments=arguments)
@@ -357,6 +363,20 @@ class ScriptedProvider:
         return None
 
     def _compose_reply(self, messages: list[LLMMessage]) -> str:
+        # What this turn just did decides the reply. Falling through to an older
+        # compare result would, after an escalation, repeat the alternative's net
+        # that is now withheld (BR-11) instead of saying the rep was asked.
+        calls_this_turn = _calls_since_last_user(messages)
+        latest_call = calls_this_turn[0].name if calls_this_turn else None
+        if latest_call == "ask_representative":
+            rep_reply = self._rep_reply(messages)
+            if rep_reply is not None:
+                return rep_reply
+        if latest_call == "resolve_current_vehicle":
+            resolution_reply = self._resolution_reply(messages)
+            if resolution_reply is not None:
+                return resolution_reply
+
         compare_result = _last_tool_result(messages, "compare")
         if compare_result:
             missing = compare_result.get("missingFields") or []
@@ -390,26 +410,52 @@ class ScriptedProvider:
             if parts:
                 return " · ".join(parts)
 
-        resolution = _last_tool_result(messages, "resolve_current_vehicle")
-        if resolution:
-            status = resolution.get("status")
-            if status == "ambiguous":
-                attr_list = resolution.get("distinguishingAttributes")
-                attrs = ", ".join(str(a) for a in attr_list) if isinstance(attr_list, list) else ""
-                return (
-                    f"יש כמה רכבים תואמים - אפשר לפרט {attrs}? "
-                    "אם אין לך את הפרטים, אני אשלח שאלה לנציג."
-                )
-            if status == "not_found":
-                return "לא מצאתי רכב תואם במאגר - יש פרטים נוספים, או שאפשר לשלוח שאלה לנציג?"
+        resolution_reply = self._resolution_reply(messages)
+        if resolution_reply is not None:
+            return resolution_reply
 
+        rep_reply = self._rep_reply(messages)
+        if rep_reply is not None:
+            return rep_reply
+
+        return "באיזו קבוצת זכאות את/ה (א-ד), ומה שכר הבסיס החודשי שלך?"
+
+    @staticmethod
+    def _resolution_reply(messages: list[LLMMessage]) -> str | None:
+        resolution = _last_tool_result(messages, "resolve_current_vehicle")
+        if not resolution:
+            return None
+        status = resolution.get("status")
+        if status == "ambiguous":
+            attr_list = resolution.get("distinguishingAttributes")
+            labels = [
+                _NARROWING_ATTRIBUTE_LABELS.get(str(a), str(a))
+                for a in (attr_list if isinstance(attr_list, list) else [])
+            ]
+            detail = f" ({', '.join(labels)})" if labels else ""
+            return (
+                f"יש כמה רכבים תואמים במאגר - אפשר לפרט עוד{detail}? "
+                "אם אין לך את הפרטים, אני אשלח שאלה לנציג."
+            )
+        if status == "not_found":
+            return "לא מצאתי רכב תואם במאגר - יש פרטים נוספים, או שאפשר לשלוח שאלה לנציג?"
+        return None
+
+    @staticmethod
+    def _rep_reply(messages: list[LLMMessage]) -> str | None:
         rep_result = _last_tool_result(messages, "ask_representative")
-        if rep_result and rep_result.get("status") == "created":
+        if not rep_result:
+            return None
+        if rep_result.get("error") == "MISSING_REP_CONTACT":
+            return (
+                "כדי שהנציג יוכל לבדוק, צריך את מספר העובד שלך. "
+                "אפשר למלא אותו בשדה שנפתח במסך, ואז לבקש ממני שוב."
+            )
+        if rep_result.get("status") == "created":
             if rep_result.get("blocking"):
                 return (
                     "חסר לי את הנתון הזה, שאלתי את הנציג. "
                     "בינתיים הנה המצב הנוכחי שלך, והחלופה תתעדכן כשתגיע תשובה."
                 )
             return "שלחתי את השאלה לנציג."
-
-        return "באיזו קבוצת זכאות את/ה (א-ד), ומה שכר הבסיס החודשי שלך?"
+        return None
