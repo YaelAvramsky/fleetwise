@@ -32,6 +32,9 @@ from tests.integration.db_test_support import (
 # .env selects. Safe to set here: the provider is built lazily from this field
 # (app.agent.llm_factory), never at import time.
 settings.llm_provider = "scripted"
+# Likewise for the rep token: README setup has the developer choose their own
+# REP_ACCESS_TOKEN in .env, and the rep API tests must not depend on that value.
+settings.rep_access_token = "test-rep-token"
 
 
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:

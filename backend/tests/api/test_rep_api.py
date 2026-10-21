@@ -13,6 +13,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
 from app.persistence.repositories import RepQuestionRepository
+from tests.api.conftest import REP_HEADERS
 from tests.api.test_conversations_api import NOA_CURRENT, NOA_PROFILE
 
 pytestmark = pytest.mark.postgres
@@ -63,7 +64,7 @@ def test_list_questions_with_token_filters_by_status(
     )
 
     open_list = client.get(
-        "/api/rep/questions", params={"status": "open"}, headers={"X-Rep-Token": "dev-rep-token"}
+        "/api/rep/questions", params={"status": "open"}, headers=REP_HEADERS
     )
     assert open_list.status_code == 200
     assert any(q["id"] == question_id for q in open_list.json())
@@ -71,7 +72,7 @@ def test_list_questions_with_token_filters_by_status(
     answered_list = client.get(
         "/api/rep/questions",
         params={"status": "answered"},
-        headers={"X-Rep-Token": "dev-rep-token"},
+        headers=REP_HEADERS,
     )
     assert not any(q["id"] == question_id for q in answered_list.json())
 
@@ -94,7 +95,7 @@ def test_participation_answer_fills_target_and_recomputes(
     response = client.post(
         f"/api/rep/questions/{question_id}/answer",
         json={"kind": "participation_amount", "answer": {"amount": "300"}},
-        headers={"X-Rep-Token": "dev-rep-token"},
+        headers=REP_HEADERS,
     )
     assert response.status_code == 200
     assert response.json()["status"] == "answered"
@@ -116,7 +117,7 @@ def test_wrong_kind_payload_is_422(client: TestClient, db_session: Session) -> N
     response = client.post(
         f"/api/rep/questions/{question_id}/answer",
         json={"kind": "free_text", "answer": {}, "note": "לא רלוונטי"},
-        headers={"X-Rep-Token": "dev-rep-token"},
+        headers=REP_HEADERS,
     )
     assert response.status_code == 422
     assert response.json()["error"]["code"] == "WRONG_QUESTION_KIND"
@@ -133,7 +134,7 @@ def test_negative_participation_amount_is_422(client: TestClient, db_session: Se
     response = client.post(
         f"/api/rep/questions/{question_id}/answer",
         json={"kind": "participation_amount", "answer": {"amount": "-5"}},
-        headers={"X-Rep-Token": "dev-rep-token"},
+        headers=REP_HEADERS,
     )
     assert response.status_code == 422
     assert response.json()["error"]["code"] == "INVALID_ANSWER"
@@ -158,7 +159,7 @@ def test_vehicle_key_not_in_csv_is_422(client: TestClient, db_session: Session) 
                 "modelCode": "00000",
             },
         },
-        headers={"X-Rep-Token": "dev-rep-token"},
+        headers=REP_HEADERS,
     )
     assert response.status_code == 422
     assert response.json()["error"]["code"] == "VEHICLE_NOT_FOUND"
@@ -177,7 +178,7 @@ def test_unknown_group_on_profile_consistency_answer_is_422(
     response = client.post(
         f"/api/rep/questions/{question_id}/answer",
         json={"kind": "profile_consistency", "answer": {"group": "ה", "occupation": "מנהל/ת מוצר"}},
-        headers={"X-Rep-Token": "dev-rep-token"},
+        headers=REP_HEADERS,
     )
     assert response.status_code == 422
     assert response.json()["error"]["code"] == "UNKNOWN_GROUP"
@@ -196,7 +197,7 @@ def test_unknown_occupation_on_profile_consistency_answer_is_422(
     response = client.post(
         f"/api/rep/questions/{question_id}/answer",
         json={"kind": "profile_consistency", "answer": {"group": "ג", "occupation": "לא קיים"}},
-        headers={"X-Rep-Token": "dev-rep-token"},
+        headers=REP_HEADERS,
     )
     assert response.status_code == 422
     assert response.json()["error"]["code"] == "UNKNOWN_OCCUPATION"
@@ -215,7 +216,7 @@ def test_profile_consistency_answer_updates_profile(
     response = client.post(
         f"/api/rep/questions/{question_id}/answer",
         json={"kind": "profile_consistency", "answer": {"group": "ג", "occupation": "מנהל/ת מוצר"}},
-        headers={"X-Rep-Token": "dev-rep-token"},
+        headers=REP_HEADERS,
     )
     assert response.status_code == 200
     assert response.json()["repContact"] is None  # not set via rep-contact endpoint in this test
@@ -245,7 +246,7 @@ def test_vehicle_identification_answer_resolves_current_car(
                 "modelCode": "00446",
             },
         },
-        headers={"X-Rep-Token": "dev-rep-token"},
+        headers=REP_HEADERS,
     )
     assert response.status_code == 200
 
@@ -271,7 +272,7 @@ def test_free_text_answer_never_changes_the_comparison(
     response = client.post(
         f"/api/rep/questions/{question_id}/answer",
         json={"kind": "free_text", "answer": {}, "note": "בתוקף מ-1/1"},
-        headers={"X-Rep-Token": "dev-rep-token"},
+        headers=REP_HEADERS,
     )
     assert response.status_code == 200
 
@@ -288,7 +289,7 @@ def test_empty_free_text_note_is_422(client: TestClient, db_session: Session) ->
     response = client.post(
         f"/api/rep/questions/{question_id}/answer",
         json={"kind": "free_text", "answer": {"note": ""}},
-        headers={"X-Rep-Token": "dev-rep-token"},
+        headers=REP_HEADERS,
     )
     assert response.status_code == 422
 
@@ -304,14 +305,14 @@ def test_double_answer_is_409(client: TestClient, db_session: Session) -> None:
     first = client.post(
         f"/api/rep/questions/{question_id}/answer",
         json={"kind": "participation_amount", "answer": {"amount": "300"}},
-        headers={"X-Rep-Token": "dev-rep-token"},
+        headers=REP_HEADERS,
     )
     assert first.status_code == 200
 
     second = client.post(
         f"/api/rep/questions/{question_id}/answer",
         json={"kind": "participation_amount", "answer": {"amount": "400"}},
-        headers={"X-Rep-Token": "dev-rep-token"},
+        headers=REP_HEADERS,
     )
     assert second.status_code == 409
     assert second.json()["error"]["code"] == "REP_QUESTION_ALREADY_ANSWERED"
@@ -321,7 +322,7 @@ def test_answer_on_unknown_question_is_404(client: TestClient) -> None:
     response = client.post(
         "/api/rep/questions/00000000-0000-0000-0000-000000000000/answer",
         json={"kind": "free_text", "answer": {"note": "x"}},
-        headers={"X-Rep-Token": "dev-rep-token"},
+        headers=REP_HEADERS,
     )
     assert response.status_code == 404
 
@@ -346,12 +347,12 @@ def test_rep_contact_shown_only_for_identifying_kinds(
     )
 
     participation_detail = client.get(
-        f"/api/rep/questions/{participation_question_id}", headers={"X-Rep-Token": "dev-rep-token"}
+        f"/api/rep/questions/{participation_question_id}", headers=REP_HEADERS
     ).json()
     assert participation_detail["repContact"] is None
 
     vehicle_detail = client.get(
-        f"/api/rep/questions/{vehicle_question_id}", headers={"X-Rep-Token": "dev-rep-token"}
+        f"/api/rep/questions/{vehicle_question_id}", headers=REP_HEADERS
     ).json()
     assert vehicle_detail["repContact"] == {"employeeNumber": "999888777"}
 
@@ -360,7 +361,7 @@ def test_list_rejects_an_unknown_status_filter(client: TestClient) -> None:
     response = client.get(
         "/api/rep/questions",
         params={"status": "whatever"},
-        headers={"X-Rep-Token": "dev-rep-token"},
+        headers=REP_HEADERS,
     )
     assert response.status_code == 422
 
@@ -376,7 +377,7 @@ def test_answered_question_exposes_its_answer_note_and_scenario(
         target={"scenario": "today", "field": "participation"},
     )
     open_detail = client.get(
-        f"/api/rep/questions/{question_id}", headers={"X-Rep-Token": "dev-rep-token"}
+        f"/api/rep/questions/{question_id}", headers=REP_HEADERS
     ).json()
     assert (open_detail["answer"], open_detail["answerNote"]) == (None, None)
     assert open_detail["scenario"] == "today"
@@ -384,10 +385,10 @@ def test_answered_question_exposes_its_answer_note_and_scenario(
     client.post(
         f"/api/rep/questions/{question_id}/answer",
         json={"kind": "participation_amount", "answer": {"amount": "300"}, "note": "בתוקף מ-1/1"},
-        headers={"X-Rep-Token": "dev-rep-token"},
+        headers=REP_HEADERS,
     )
     detail = client.get(
-        f"/api/rep/questions/{question_id}", headers={"X-Rep-Token": "dev-rep-token"}
+        f"/api/rep/questions/{question_id}", headers=REP_HEADERS
     ).json()
     assert detail["status"] == "answered"
     assert detail["answer"]["amount"] == "300"
@@ -396,7 +397,7 @@ def test_answered_question_exposes_its_answer_note_and_scenario(
     answered = client.get(
         "/api/rep/questions",
         params={"status": "answered"},
-        headers={"X-Rep-Token": "dev-rep-token"},
+        headers=REP_HEADERS,
     ).json()
     row = next(q for q in answered if q["id"] == question_id)
     assert row["scenario"] == "today"
@@ -416,7 +417,7 @@ def test_today_participation_answer_is_labelled_rep_answer(
     client.post(
         f"/api/rep/questions/{question_id}/answer",
         json={"kind": "participation_amount", "answer": {"amount": "300"}},
-        headers={"X-Rep-Token": "dev-rep-token"},
+        headers=REP_HEADERS,
     )
     after = client.get(f"/api/conversations/{conv_id}").json()
     assert after["current"]["participationSource"] == "rep_answer"
@@ -459,7 +460,7 @@ def test_free_text_note_reaches_the_employee_verbatim(
     client.post(
         f"/api/rep/questions/{question_id}/answer",
         json={"kind": "free_text", "answer": {}, "note": "הרכב החדש יגיע בעוד חודש"},
-        headers={"X-Rep-Token": "dev-rep-token"},
+        headers=REP_HEADERS,
     )
     after = client.get(f"/api/conversations/{conv_id}").json()
     events = [m for m in after["messages"] if m["content"].get("type") == "rep_answer"]
@@ -484,7 +485,7 @@ def test_a_rejected_answer_appends_no_event(client: TestClient, db_session: Sess
         kind="participation_amount",
         target={"scenario": "today", "field": "participation"},
     )
-    headers = {"X-Rep-Token": "dev-rep-token"}
+    headers = REP_HEADERS
     url = f"/api/rep/questions/{question_id}/answer"
     assert (
         client.post(

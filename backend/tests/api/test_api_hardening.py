@@ -171,6 +171,13 @@ def test_cors_refuses_headers_the_frontend_never_sends(app_client: TestClient) -
 # --- SEC-03 rep token -------------------------------------------------------
 
 
+def test_test_suite_is_pinned_to_its_own_rep_token() -> None:
+    # tests/conftest.py overrides whatever REP_ACCESS_TOKEN .env sets, so the
+    # README setup (the developer picks their own code) keeps the suite green.
+    assert settings.rep_access_token == "test-rep-token"
+    assert REP_HEADERS == {"X-Rep-Token": "test-rep-token"}
+
+
 @pytest.mark.parametrize("token", ["", "wrong-token"])
 def test_an_empty_or_wrong_rep_token_is_refused(app_client: TestClient, token: str) -> None:
     response = app_client.get("/api/rep/questions", headers={"X-Rep-Token": token})
