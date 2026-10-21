@@ -36,7 +36,10 @@ docker compose up -d db
 python -m venv backend\.venv
 .\backend\.venv\Scripts\python.exe -m pip install -e ".\backend[dev]"
 npm --prefix frontend install
+npx --prefix frontend playwright install chromium
 ```
+
+The last line downloads the browser the end-to-end tests run in (once per machine, ~150 MB).
 
 Copy `.env.example` to `.env` and fill in real values (never commit `.env`):
 
@@ -73,7 +76,9 @@ refresh, or reopening that URL, restores the same conversation from PostgreSQL. 
 The table then shows 11,032 ₪ → 11,693 ₪ (+661 ₪). Everything can also be entered or corrected
 without the chat: "הנתונים שלך" (profile), "המצב היום" (current car — catalogue, Tax Authority
 search with narrowing, waiver, or no car) and "חלופות להשוואה" (alternatives) all call the
-deterministic endpoints directly, with no LLM involved. The scripted provider only understands
+deterministic endpoints directly, with no LLM involved. When today's car is known but its
+participation is not (for example a car the representative identified), "המצב היום" asks for just
+that amount, so the identification is kept. The scripted provider only understands
 fixed phrasings like these; free-form Hebrew needs a live provider (see "Agent / LLM provider").
 
 ### Using the representative screen
@@ -97,7 +102,7 @@ tab shows the rep's answer in the chat, the recomputed ATTO 3 net (11,643 ₪, +
 ## Verifying (the gate command)
 
 ```powershell
-powershell -NoProfile -File scripts\check.ps1 -Phase 7
+powershell -NoProfile -File scripts\check.ps1 -Phase 8
 ```
 
 `check.ps1 -Phase N` runs every check introduced at phase ≤ N, in order, and stops at the first failure. It is the single command that must exit 0 before a phase is considered complete (see `PLAN.md` §14). From `-Phase 4` on, it starts `docker compose up -d db` itself and waits for it to report healthy before running the test suite, so you do not need to start it by hand first (it is still fine to leave it running from the Setup step above).
@@ -128,6 +133,34 @@ allow-listed context, the answer, the recomputed comparison with source `rep_ans
 follow-up, and an identical refresh — plus rep API contract tests (`answer`/`answerNote`,
 `scenario`/`answeredAt`, the rep-answer event, X20's `free_text` note, `/api/groups`, and that an
 employee PATCH can never claim a value is the rep's).
+
+Phase 8 adds: the Playwright end-to-end suite (`frontend/e2e/`, 13 tests in Chromium), which drives
+the real screens against the real backend and Postgres:
+- the 6 reference employees typed into the chat, with every UIE-02 field and the two-line
+  explanation checked against SPEC.md's own numbers and "למה" lines, then again after a refresh;
+- the SPEC script's escalation: a disputed participation → the rep answers in a separate browser
+  session → two employee tabs, both polling, show the recomputed ATTO 3 (11,643 ₪, +611 ₪) with
+  exactly one follow-up message, also after a few more poll cycles and after a refresh;
+- a `vehicle_identification` escalation: an ambiguous non-catalogue car → the employee number
+  (Q2) → the rep picks the exact CSV row → the employee adds the participation → today uses that
+  row's value of use (4,570 ₪);
+- a higher-group car (ineligible, not offered by the picker), a field role refused a waiver, an
+  electric car today (X15, +229), recomputing from the alternative picker, and a model reply with a
+  fabricated amount that the employee never sees (the SEC-07 template is shown instead).
+
+The suite starts its own servers on ports 8100 (backend) and 5180 (a production build served by
+`vite preview`), so it needs neither dev server and fails fast if those ports are taken. The backend
+is `backend/tests/e2e/server.py`: the real app on its own `fleetwise_e2e` database, emptied on every
+run, with the LLM pinned to the offline scripted provider whatever `.env` says. To run or debug it
+alone:
+
+```powershell
+docker compose up -d db
+npm --prefix frontend run test:e2e
+npx --prefix frontend playwright show-report frontend\playwright-report
+```
+
+A failing test keeps a trace and a screenshot under `frontend\test-results\` (git-ignored).
 
 ## Configuration
 
@@ -193,7 +226,8 @@ The representative endpoints (`/api/rep/*`) require a shared token: send header 
 
 ```
 backend/   FastAPI app, domain engine, persistence (SQLAlchemy + Alembic), REST API, tests
-frontend/  React + TypeScript employee and representative screens; generated API types
+frontend/  React + TypeScript employee and representative screens; generated API types;
+           e2e/ (Playwright end-to-end suite, config in playwright.config.ts)
 config/    Rules configuration (business amounts live here, not in code)
 docs/      API.md (contract) and openapi.json (generated, kept in sync by the Phase 4+ gate)
 scripts/   check.ps1 — the phase gate command
