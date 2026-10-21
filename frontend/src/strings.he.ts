@@ -97,6 +97,7 @@ export const he = {
     equivalentStored: (count: number) =>
       `${count} רכבים תואמים במאגר; החישוב זהה לכולם.`,
     save: 'שמירת המצב היום',
+    saveParticipation: 'שמירת ההשתתפות',
     saving: 'שומר…',
     cancel: 'ביטול',
     waiverSummary: 'ויתור על רכב - אחזקת רכב',
