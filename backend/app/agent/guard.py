@@ -21,10 +21,17 @@ from __future__ import annotations
 import re
 from decimal import Decimal, InvalidOperation
 
+from app.config.rules_schema import RulesConfig
+
 # Deliberately not grouped by punctuation beyond "," and ".", since every
 # amount in this domain is plain decimal (no scientific notation, no spaces
 # as thousands separators in Hebrew UI text).
 _NUMBER_PATTERN = re.compile(r"[-+]?\d[\d,]*(?:\.\d+)?")
+# An ordered-list marker ("1. ", "2) ") at the start of a line numbers the
+# model's own list items; it is not a claim about the employee's data. Live
+# models format questions this way, and every marker used to be rejected as
+# an invented number. Amounts inside the item are still checked.
+_LIST_MARKER_PATTERN = re.compile(r"^[ \t]*\d{1,2}[.)](?=[ \t])", re.MULTILINE)
 
 # Hebrew eligibility-verdict phrasings. None of these appear in
 # `domain.explain_he`'s own templates, so any occurrence in free LLM text is
@@ -77,10 +84,19 @@ def check_output_text(text: str, grounded_numbers: set[Decimal]) -> list[str]:
     for phrase in VERDICT_PHRASES:
         if phrase in text:
             violations.append(f"ungrounded_verdict_phrase:{phrase}")
-    for number in extract_numbers(text):
+    for number in extract_numbers(_LIST_MARKER_PATTERN.sub("", text)):
         if number not in grounded_numbers:
             violations.append(f"ungrounded_number:{number}")
     return violations
+
+
+def rules_grounded_numbers(rules: RulesConfig) -> set[Decimal]:
+    """Config values the system prompt tells the model to mention: it asks for
+    the children "up to age N", and models repeat the age in that question.
+    They come from the rules file, not from the model, so they are grounded
+    like a tool result. Kept to this one value on purpose; every other number
+    still has to come from the employee or a tool."""
+    return {Decimal(rules.familyTrack.childMaxAge)}
 
 
 def check_numeric_grounding(value: Decimal, employee_text: str) -> bool:

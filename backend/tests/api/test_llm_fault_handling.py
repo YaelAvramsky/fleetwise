@@ -231,6 +231,53 @@ def test_an_empty_reply_counts_as_an_unusable_answer(
     assert _last_reply(body) == LLM_UNAVAILABLE_TEXT
 
 
+def _child_age_limit(client: TestClient) -> int:
+    return int(client.app.state.data.rules.familyTrack.childMaxAge)  # type: ignore[attr-defined]
+
+
+def test_a_reply_naming_the_configured_child_age_limit_needs_no_guard_retry(
+    client: TestClient, provider: FaultInjectingProvider
+) -> None:
+    # Live Gemini asks "how many children up to age 23", as the system prompt
+    # tells it to; the guard used to reject 23 and spend a retry call on it.
+    conv_id = _create(client)
+    question = f"כמה ילדים עד גיל {_child_age_limit(client)} יש לך?"
+    provider.queue = [LLMResponse(text=question)]
+    provider.calls = 0
+
+    body = _send(client, conv_id, "שלום")
+
+    assert _last_reply(body) == question
+    assert provider.calls == 1
+
+
+def test_a_follow_up_naming_the_configured_child_age_limit_is_shown(
+    client: TestClient, provider: FaultInjectingProvider
+) -> None:
+    conv_id = _create(client)
+    _send(client, conv_id, NOA_PROFILE)
+    _send(client, conv_id, NOA_TODAY)
+    _send(client, conv_id, "מעניין אותי ATTO 3, מה ישתנה בנטו?")
+    escalated = _send(client, conv_id, "ההשתתפות לא נכונה, זו טעות")
+    [question] = escalated["openQuestions"]
+
+    follow_up = (
+        f"הנציג/ה עדכן/ה את ההשתתפות. אם יש לך ילדים עד גיל {_child_age_limit(client)}, "
+        "אפשר לבדוק גם את המסלול המשפחתי."
+    )
+    provider.queue = [LLMResponse(text=follow_up)]
+    answered = client.post(
+        f"/api/rep/questions/{question['id']}/answer",
+        headers=REP_HEADERS,
+        json={"kind": "participation_amount", "answer": {"amount": "350"}},
+    )
+    assert answered.status_code == 200
+
+    final = client.get(f"/api/conversations/{conv_id}").json()
+    follow_ups = [m for m in final["messages"] if m["continuationFor"] == question["id"]]
+    assert [m["content"]["text"] for m in follow_ups] == [follow_up]
+
+
 def test_a_follow_up_that_keeps_failing_ends_with_the_template_exactly_once(
     client: TestClient, provider: FaultInjectingProvider
 ) -> None:

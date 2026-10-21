@@ -42,6 +42,14 @@ export function shouldPoll(conversation: ConversationResponse | null): boolean {
   )
 }
 
+// Q2: the question kinds that wait for the employee number. Once the number
+// is stored, the backend sends the waiting one by itself.
+const IDENTIFYING_KINDS = new Set(['profile_consistency', 'vehicle_identification'])
+
+export function hasOpenIdentifyingQuestion(conversation: ConversationResponse): boolean {
+  return conversation.openQuestions.some((question) => IDENTIFYING_KINDS.has(question.kind))
+}
+
 // A poll that was sent before a newer write landed must not roll the screen back.
 export function isStale(next: ConversationResponse, prev: ConversationResponse | null): boolean {
   if (prev === null || prev.id !== next.id) return false

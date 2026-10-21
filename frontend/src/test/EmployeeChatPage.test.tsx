@@ -158,6 +158,58 @@ describe('EmployeeChatPage', () => {
     expect(post).not.toHaveBeenCalled()
   })
 
+  async function saveEmployeeNumber() {
+    fireEvent.change(await screen.findByLabelText('מספר עובד'), { target: { value: '100001' } })
+    fireEvent.click(screen.getByLabelText(/אני מסכים\/ה שמספר העובד יוצג לנציג/))
+    fireEvent.click(screen.getByRole('button', { name: 'שמירה' }))
+  }
+
+  it('adds no notice when storing the number sent the waiting question (Q2)', async () => {
+    const needsContact = { ...fixture('E-001'), repContactRequired: true }
+    const sent: ConversationResponse = {
+      ...fixture('E-001'),
+      status: 'waiting_for_rep',
+      openQuestions: [
+        {
+          id: 'q-1',
+          kind: 'profile_consistency',
+          questionText: '?',
+          status: 'open',
+          createdAt: '2026-01-01T00:00:00Z',
+          scenario: null,
+          answeredAt: null,
+        },
+      ],
+    }
+    withUrl(`?c=${needsContact.id}`)
+    vi.spyOn(api, 'getConversation').mockResolvedValueOnce(needsContact).mockResolvedValue(sent)
+    const setContact = vi.spyOn(api, 'setRepContact').mockResolvedValue(undefined)
+    render(<EmployeeChatPage />)
+
+    await saveEmployeeNumber()
+
+    await waitFor(() => expect(setContact).toHaveBeenCalledWith(needsContact.id, '100001'))
+    await waitFor(() => expect(screen.queryByLabelText('מספר עובד')).not.toBeInTheDocument())
+    expect(screen.queryByText('מספר העובד נשמר.')).not.toBeInTheDocument()
+  })
+
+  it('clears the saved notice once the employee writes again', async () => {
+    const needsContact = { ...fixture('E-001'), repContactRequired: true }
+    const afterSave = fixture('E-001')
+    withUrl(`?c=${needsContact.id}`)
+    vi.spyOn(api, 'getConversation').mockResolvedValueOnce(needsContact).mockResolvedValue(afterSave)
+    vi.spyOn(api, 'setRepContact').mockResolvedValue(undefined)
+    vi.spyOn(api, 'postMessage').mockResolvedValue(afterSave)
+    render(<EmployeeChatPage />)
+
+    await saveEmployeeNumber()
+    expect(await screen.findByText('מספר העובד נשמר.')).toBeInTheDocument()
+
+    fireEvent.change(screen.getByLabelText('הודעה ליועץ'), { target: { value: 'שאלה' } })
+    fireEvent.click(screen.getByRole('button', { name: 'שליחה' }))
+    await waitFor(() => expect(screen.queryByText('מספר העובד נשמר.')).not.toBeInTheDocument())
+  })
+
   it('shows a server validation error from a data correction', async () => {
     const active = fixture('E-001')
     withUrl(`?c=${active.id}`)

@@ -6,7 +6,13 @@ from pathlib import Path
 
 import pytest
 
-from app.data.occupations import Occupation, OccupationsLoadError, load_occupations
+from app.data.occupations import (
+    Occupation,
+    OccupationsLoadError,
+    load_occupations,
+    match_occupation_name,
+    occupation_name_forms,
+)
 
 
 def test_loads_14_occupations(occupations: list[Occupation]) -> None:
@@ -38,3 +44,34 @@ def test_software_developer_is_group_b_waiver_allowed(occupations: list[Occupati
 def test_missing_file_fails_fast(tmp_path: Path) -> None:
     with pytest.raises(OccupationsLoadError):
         load_occupations(tmp_path / "does-not-exist.xlsx")
+
+
+@pytest.mark.parametrize(
+    ("typed", "table_name"),
+    [
+        ("מנהלת מוצר", "מנהל/ת מוצר"),  # found in a live Gemini conversation
+        ("מנהל מוצר", "מנהל/ת מוצר"),
+        ("מנהל/ת מוצר", "מנהל/ת מוצר"),
+        ("  מנהלת   מוצר ", "מנהל/ת מוצר"),
+        ("אנליסטית נתונים", "אנליסט/ית נתונים"),
+        ("נציגת מכירות שטח", "נציג/ת מכירות שטח"),
+        ("טכנאי שירות", "טכנאי/ת שירות"),
+    ],
+)
+def test_a_gender_form_matches_its_table_name(
+    occupations: list[Occupation], typed: str, table_name: str
+) -> None:
+    assert match_occupation_name(typed, occupations) == table_name
+
+
+@pytest.mark.parametrize("typed", ["מנהלת", "מנהלת מוצרים", "מנהלת שיווק", "", "מוצר"])
+def test_anything_but_an_exact_form_stays_unknown(
+    occupations: list[Occupation], typed: str
+) -> None:
+    assert match_occupation_name(typed, occupations) is None
+
+
+def test_every_form_belongs_to_exactly_one_occupation(occupations: list[Occupation]) -> None:
+    for occupation in occupations:
+        for form in occupation_name_forms(occupation.name):
+            assert match_occupation_name(form, occupations) == occupation.name

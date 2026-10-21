@@ -72,6 +72,28 @@ def test_e001_noa_levi_corolla_cross_to_atto3(client: TestClient) -> None:
     assert "ATTO 3 (2025): נטו 11,693 ₪ (הפרש +661 ₪)" in reply
 
 
+def test_an_occupation_written_in_one_gender_goes_straight_to_the_comparison(
+    client: TestClient,
+) -> None:
+    # A live run: "מנהלת מוצר" was stored as typed, judged "not in the table",
+    # and the employee was asked about her group and escalated to the rep.
+    conv_id = _create(client)
+    profile = _send(
+        client,
+        conv_id,
+        "קבוצה ג, מנהלת מוצר, בסיס 18500, עמלות 0, בונוס 0, פנסיה 6%, "
+        "קרן השתלמות 2.5%, 2.75 נקודות זיכוי, 2 ילדים",
+    )
+    assert profile["profile"]["occupation"] == "מנהל/ת מוצר"
+    assert profile["profileConsistency"]["status"] == "consistent"
+    _send(client, conv_id, "היום יש לי COROLLA CROSS, שנת 2025, השתתפות 300")
+    body = _send(client, conv_id, "מעניין אותי ATTO 3, מה ישתנה בנטו?")
+
+    alt = _alt(body, "CAR-10")
+    assert (alt["status"], alt["netDisplay"], alt["diffDisplay"]) == ("ok", 11693, 661)
+    assert body["openQuestions"] == []
+
+
 def test_e002_david_cohen_niro_to_carnival_family_track(client: TestClient) -> None:
     conv_id = _create(client)
     _send(

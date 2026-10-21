@@ -15,6 +15,7 @@ import logging
 import re
 import sys
 import traceback
+from collections.abc import Mapping
 
 from app.agent.redaction import redact
 
@@ -49,10 +50,35 @@ def redact_keeping_ids(text: str) -> str:
     return "".join(part if i % 2 else redact(part) for i, part in enumerate(parts))
 
 
+def _redact_arg(value: object) -> object:
+    if isinstance(value, str):
+        return redact_keeping_ids(value)
+    if isinstance(value, bool | int | float):
+        return value if redact(str(value)) == str(value) else redact(str(value))
+    return redact_keeping_ids(str(value))
+
+
+def _redacted_args(args: object) -> object:
+    if isinstance(args, tuple):
+        return tuple(_redact_arg(a) for a in args)
+    if isinstance(args, Mapping):
+        return {k: _redact_arg(v) for k, v in args.items()}
+    return None
+
+
 class RedactingFilter(logging.Filter):
     def filter(self, record: logging.LogRecord) -> bool:
-        record.msg = redact_keeping_ids(record.getMessage())
-        record.args = None
+        message = redact_keeping_ids(record.getMessage())
+        # Some formatters read the args themselves (uvicorn's access log unpacks
+        # client, method, path, version and status), so a record keeps its args,
+        # each redacted, whenever they render to the same fully redacted text.
+        template = redact_keeping_ids(str(record.msg))
+        args = _redacted_args(record.args) if record.args else None
+        try:
+            keep_args = args is not None and template % args == message
+        except (TypeError, ValueError, KeyError):
+            keep_args = False
+        record.msg, record.args = (template, args) if keep_args else (message, None)  # type: ignore[assignment]
         if record.exc_info is not None and record.exc_info[1] is not None:
             record.exc_text = safe_exception_text(record.exc_info[1])
             record.exc_info = None

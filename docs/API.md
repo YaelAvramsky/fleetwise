@@ -1,16 +1,17 @@
 # FleetWise REST API
 
-This is the authoritative contract for the backend built in this phase. It supersedes the
+This is the authoritative contract between the frontend and the backend. It supersedes the
 proposed shape in `PLAN.md` §5.3 wherever they differ (that section says so explicitly). The
-machine-readable version is `docs/openapi.json`, regenerated and diff-checked against this
-document's implementation on every `scripts\check.ps1 -Phase 4+` run (`python -m
-app.export_openapi` + `npm run gen:api`); TypeScript types for the frontend are generated from it
-into `frontend/src/api/types.generated.ts`.
+machine-readable version is `docs/openapi.json`. Every `scripts\check.ps1` run (phase 4 and
+later) regenerates it from the app with `python -m app.export_openapi`, generates the frontend's
+TypeScript types from it with `npm run gen:api` (`frontend/src/api/types.generated.ts`), and fails
+if either file differs from the committed one. `backend/tests/test_api_docs_sync.py` fails if this
+document and `openapi.json` list different endpoints, or if a route can return an error code this
+document does not name.
 
-Only one endpoint in this document calls an LLM: `POST /api/conversations/{id}/messages` (Phase 5).
-It is the one HTTP route the conversational agent introduces, and it computes no number itself —
-every tool the agent calls bottoms out in the same `domain/`/`data/` code every other endpoint here
-uses (AGENT-04). Every other endpoint is, as before, purely deterministic.
+Only one endpoint calls an LLM: `POST /api/conversations/{id}/messages`. It computes no number
+itself: every tool the agent calls ends in the same `domain/`/`data/` code the other endpoints use
+(AGENT-04). Every other endpoint is purely deterministic.
 
 ## Conventions
 
@@ -21,6 +22,7 @@ uses (AGENT-04). Every other endpoint is, as before, purely deterministic.
   |---|---|---|
   | 404 | `NOT_FOUND` | unknown path |
   | 405 | `METHOD_NOT_ALLOWED` | unsupported method (the `Allow` header lists the supported ones) |
+  | other 4xx | `HTTP_ERROR` | any other status the framework itself raises (none is expected from the routes below) |
   | 413 | `PAYLOAD_TOO_LARGE` | declared `Content-Length` above `MAX_REQUEST_BODY_BYTES` (default 65,536); `details.maxBytes` |
   | 422 | `VALIDATION_ERROR` | body or query outside its schema, including the input bounds below |
   | 500 | `INTERNAL_ERROR` | any unexpected exception; the message never includes the exception text (SEC-04) |
@@ -58,6 +60,10 @@ empty/missing.
 
 Read-only, no side effects (PER-05) — polling this endpoint never triggers computation beyond a
 pure re-derivation from stored state. 200 or 404 `CONVERSATION_NOT_FOUND`.
+
+Every conversation endpoint re-validates the stored state before using it. A stored state that no
+longer passes validation gives 422 `CORRUPT_CONVERSATION_STATE`. This is defensive: every write
+goes through the same validation, so it is not expected in practice.
 
 `ConversationResponse`:
 
@@ -203,10 +209,19 @@ a discriminated union, so partial merges across kinds make no sense). `clearCurr
 it to unset.
 
 Every candidate state is run through the same validation/computation path as `GET` *before* it is
-saved, so an invalid `carId`, a `regYear` mismatch against the catalogue, or a CSV key that does
-not exist all fail with 422 and nothing is persisted. 200 with the recomputed `ConversationResponse`
-on success, 404 `CONVERSATION_NOT_FOUND`, 409 `STATE_VERSION_CONFLICT` on a concurrent write race
-(PER-05 optimistic lock).
+saved, so an invalid value fails with 422 and nothing is persisted:
+
+| Code | When |
+|---|---|
+| `UNKNOWN_CATALOGUE_CAR` | `carId` (or an alternative's `choice`) is not in the catalogue |
+| `REG_YEAR_MISMATCH` | `confirmedRegYear` differs from the catalogue row's registration year |
+| `VEHICLE_NOT_FOUND` | a `resolved_vehicle` key, or one of its `equivalentKeys`, is not in the CSV |
+| `EQUIVALENT_KEYS_DIFFER` | the `equivalentKeys` disagree with the main key on value of use or drive code |
+| `CATALOGUE_CAR_NOT_IN_CSV` | a catalogue car has no CSV row (defensive: startup validation already refuses such a catalogue) |
+| `VALIDATION_ERROR` | the body is outside its schema or the input bounds |
+
+200 with the recomputed `ConversationResponse` on success, 404 `CONVERSATION_NOT_FOUND`, 409
+`STATE_VERSION_CONFLICT` on a concurrent write race (PER-05 optimistic lock).
 
 ### `POST /api/conversations/{id}/compare`
 
@@ -245,13 +260,32 @@ already found something blocked this turn (a missing/disputed participation, a f
 speculative call is rejected back to the agent with `{"error": "NOT_BLOCKED"}` and never reaches
 the database. When the kind needs representative identification
 (`profile_consistency`/`vehicle_identification`) and the employee has not yet set `rep-contact`
-(Q2), the tool returns `{"error": "MISSING_REP_CONTACT"}` instead of creating the question.
+(Q2), the tool returns `{"error": "MISSING_REP_CONTACT"}` instead of creating the question (it is
+sent later by `PUT .../rep-contact`, below). A question that is already open, or already created
+this turn, is never sent twice: `{"error": "ALREADY_ASKED"}`. An identifying kind is one open
+question per conversation; a `participation_amount` question is one per target scenario.
+
+Two deterministic details of the tools: an `occupation` given to `update_profile` in one gender
+form ("מנהלת מוצר", "מנהל מוצר") is stored as the table's own name ("מנהל/ת מוצר"); any other
+text is stored as typed and reported by `profileConsistency` as before. A `check_eligibility`
+call that cannot answer yet (a group/occupation conflict, an unknown children count) adds the
+asked-about choice to `alternatives`, so it is computed once the missing value arrives.
 
 ### `PUT /api/conversations/{id}/rep-contact`
 
 Write-only (Q2, SEC-08): stores the employee number for the representative screen. Never echoed
 back by this endpoint, by `GET /api/conversations/{id}`, or anywhere an LLM could read it. Body:
 `{ "employeeNumber": "123456789" }`. 204, or 404.
+
+If the agent was holding back an identifying question for want of this number (the conversation's
+`repContactRequired` was true), storing it sends that question at once, so the employee does not
+have to ask again in the chat. No LLM is called: the latest `ask_representative` call that was
+refused with `MISSING_REP_CONTACT` is re-run through the same tool, under the turn lease, with the
+same checks: it is sent only if the blockage still exists and no such question is open. On
+success the tool-call rows and one fixed Hebrew assistant message ("…שלחתי את השאלה לנציג/ה…")
+are appended, and `GET` then shows the open question and `status: "waiting_for_rep"`. Otherwise
+(the blockage was resolved meanwhile, or a turn holds the lease) only the number is stored. The
+number is committed before the question is attempted, and the response is 204 either way.
 
 ## Catalogue, occupations, vehicles
 
@@ -317,8 +351,8 @@ scenario, answeredAt` (`scenario` is the target, e.g. `"today"` / `"alt:CAR-10"`
 
 ### `GET /api/rep/questions/{id}`
 
-Full detail: `id, conversationId, kind, context, questionText, status, createdAt, answeredAt,
-repContact, scenario, answer, answerNote`. `answer`/`answerNote` are the rep's own validated answer
+Full detail, or 404 `REP_QUESTION_NOT_FOUND`: `id, conversationId, kind, context, questionText,
+status, createdAt, answeredAt, repContact, scenario, answer, answerNote`. `answer`/`answerNote` are the rep's own validated answer
 and note (`null` while open), for the answered-state view. `context` is whatever allow-listed
 fields the question was created with (UIR-05) — this endpoint never joins in anything else (no
 salary data). `repContact` (Q2's employee number) is populated *only* for `kind` in
@@ -357,10 +391,19 @@ On success (200, body: the answered `RepQuestionDetailResponse`): the question i
 concurrent answers wins this race, PER-05), a rep-answer event is appended to the conversation
 (see "Messages"), and — unless the kind is `free_text` — the conversation's state is updated at
 the question's `target` with source `rep_answer` and recomputed in the same request; the one LLM
-follow-up then runs as a background task (sweeper-retried, PER-05). 422 for a wrong-kind payload (`WRONG_QUESTION_KIND`),
-an out-of-range amount, an unknown CSV key (`VEHICLE_NOT_FOUND`), an unknown group
-(`UNKNOWN_GROUP`) or occupation (`UNKNOWN_OCCUPATION`), or an empty free-text note. 404 if the
-question does not exist.
+follow-up then runs as a background task (sweeper-retried, PER-05).
+
+| Status | Code | When |
+|---|---|---|
+| 422 | `WRONG_QUESTION_KIND` | `kind` differs from the question's own kind |
+| 422 | `INVALID_ANSWER` | `answer` does not fit the kind's shape: an out-of-range or missing amount, a missing key field, an empty `free_text` note |
+| 422 | `VEHICLE_NOT_FOUND` | the vehicle key is not in the CSV |
+| 422 | `UNKNOWN_GROUP` / `UNKNOWN_OCCUPATION` | the group is not in `groupOrder`, or the occupation is not in the table |
+| 422 | `INVALID_QUESTION_TARGET` | the answer cannot be applied where the question points, e.g. a participation for today's car after the employee removed that car |
+| 404 | `REP_QUESTION_NOT_FOUND` | no such question |
+| 404 | `CONVERSATION_NOT_FOUND` | the question's conversation no longer exists |
+| 409 | `REP_QUESTION_ALREADY_ANSWERED` | the question was already answered |
+| 409 | `STATE_VERSION_CONFLICT` | the conversation's state changed during the answer; retry |
 
 ## Health
 

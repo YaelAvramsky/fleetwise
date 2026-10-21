@@ -48,12 +48,12 @@ test('an unidentified current car: the rep picks the CSV row and today updates',
   await expect(save).toBeDisabled() // no consent yet
   await repContact.getByLabel(he.repContact.consent).check()
   await save.click()
-  await expect(page.getByText(he.repContact.saved)).toBeVisible()
-  await expect(page.getByRole('region', { name: he.chat.title })).not.toContainText(EMPLOYEE_NUMBER)
-
-  await say(page, 'לא יודע את הפרטים האלה')
-  await expect(advisorMessages(page).last()).toContainText('שאלתי את הנציג')
+  // Storing the number sends the waiting question; the employee writes nothing more.
+  await expect(advisorMessages(page).last()).toContainText('שלחתי את השאלה לנציג')
   await expect(page.getByText(he.waitingForRep(1))).toBeVisible()
+  await expect(repContact).toHaveCount(0)
+  await expect(page.getByText(he.repContact.saved)).toHaveCount(0)
+  await expect(page.getByRole('region', { name: he.chat.title })).not.toContainText(EMPLOYEE_NUMBER)
   await page.reload()
   await expect(page.getByText(he.waitingForRep(1))).toBeVisible()
 

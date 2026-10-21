@@ -73,6 +73,42 @@ def test_an_exception_keeps_its_type_and_frames_but_not_its_message(
     assert "message withheld" in output
 
 
+def _access_record(path: str) -> logging.LogRecord:
+    # The exact shape uvicorn's httptools/h11 protocols log for each request.
+    return logging.LogRecord(
+        "uvicorn.access",
+        logging.INFO,
+        __file__,
+        0,
+        '%s - "%s %s HTTP/%s" %d',
+        ("127.0.0.1:54630", "GET", path, "1.1", 200),
+        None,
+    )
+
+
+def test_uvicorn_access_lines_still_format_after_redaction() -> None:
+    # Found in a live run: the filter set args to None, and uvicorn's
+    # AccessFormatter, which unpacks args, raised on every request.
+    from uvicorn.logging import AccessFormatter
+
+    record = _access_record("/api/rep/questions?status=open")
+    assert RedactingFilter().filter(record)
+
+    line = AccessFormatter('%(client_addr)s - "%(request_line)s" %(status_code)s').format(record)
+    assert line == '127.0.0.1:54630 - "GET /api/rep/questions?status=open HTTP/1.1" 200 OK'
+
+
+def test_identifiers_in_an_access_path_are_still_redacted() -> None:
+    from uvicorn.logging import AccessFormatter
+
+    record = _access_record("/api/vehicles/search?q=123456789")
+    RedactingFilter().filter(record)
+
+    line = AccessFormatter('%(client_addr)s - "%(request_line)s" %(status_code)s').format(record)
+    assert "123456789" not in line
+    assert "q=[מספר מזהה הוסר]" in line
+
+
 def test_configure_logging_is_idempotent() -> None:
     configure_logging("INFO")
     configure_logging("INFO")

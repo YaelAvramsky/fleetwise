@@ -240,6 +240,14 @@ class RepQuestionRepository:
             raise NotFoundError(question_id)
         return question
 
+    def list_open(self, conversation_id: uuid.UUID) -> list[RepQuestion]:
+        stmt = (
+            select(RepQuestion)
+            .where(RepQuestion.conversation_id == conversation_id, RepQuestion.status == "open")
+            .order_by(RepQuestion.created_at)
+        )
+        return list(self._session.execute(stmt).scalars())
+
     def list(self, *, status: str | None = None) -> list[RepQuestion]:
         stmt = select(RepQuestion).order_by(RepQuestion.created_at)
         if status is not None:
