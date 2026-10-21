@@ -831,7 +831,10 @@ TOOL_SPECS: list[ToolSpec] = [
         name="compare",
         description=(
             "Compute the full comparison (today vs. the given alternatives). choices is a list "
-            "of catalogue CAR-xx ids or 'waiver'."
+            "of catalogue CAR-xx ids or 'waiver', and only ones the employee chose in this "
+            "conversation - never pick cars for them; if they named only a kind (electric, "
+            "family track), show the matching list_catalogue cars and ask. An empty list "
+            "computes today and reports the missing fields."
         ),
         parameters={
             "type": "object",
