@@ -28,6 +28,11 @@ from tests.integration.db_test_support import (
     truncate_all_tables,
 )
 
+# LLM-07 / SEC-08(5): the suite never calls a live LLM, whatever the developer's
+# .env selects. Safe to set here: the provider is built lazily from this field
+# (app.agent.llm_factory), never at import time.
+settings.llm_provider = "scripted"
+
 
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
     """Tests marked ``postgres`` (PLAN.md §14 Phase 4 gate) need a real

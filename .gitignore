@@ -1,6 +1,8 @@
 # Environment / secrets
 .env
 .env.local
+# Machine-specific CA export for TLS-intercepting networks (README "Troubleshooting")
+windows-roots.pem
 
 # Python
 __pycache__/

@@ -1,14 +1,61 @@
 """Builds the configured ``LLMPort`` once per process (AGENT-09). Kept out of
 ``orchestrator.py`` so tests can override it (``app.main.create_app``) without
 the orchestrator needing to know providers exist at all.
+
+Switching vendor is configuration only: ``LLM_PROVIDER``, ``LLM_MODEL`` and
+that vendor's API key (PLAN.md Phase 11a). A misconfigured or unknown provider
+raises ``LLMConfigError`` - it never silently falls back to the scripted one.
+``app.main``'s lifespan calls :func:`get_llm_provider` eagerly, so this
+surfaces at startup rather than on the first chat message.
 """
 
 from __future__ import annotations
+
+import logging
+from dataclasses import dataclass
+
+from pydantic import SecretStr
 
 from app.agent.llm_port import LLMPort
 from app.agent.providers.scripted import ScriptedProvider
 from app.app_data import AppData
 from app.settings import settings
+
+logger = logging.getLogger(__name__)
+
+
+class LLMConfigError(RuntimeError):
+    """The LLM env configuration is unusable. The message names the env var
+    to fix and never contains a key value."""
+
+
+@dataclass(frozen=True, slots=True)
+class _OpenAICompatibleVendor:
+    base_url: str
+    key_setting: str
+    key_env_var: str
+
+
+# Adding another OpenAI-compatible vendor is one entry here.
+_OPENAI_COMPATIBLE_VENDORS: dict[str, _OpenAICompatibleVendor] = {
+    "gemini": _OpenAICompatibleVendor(
+        base_url="https://generativelanguage.googleapis.com/v1beta/openai/",
+        key_setting="gemini_api_key",
+        key_env_var="GEMINI_API_KEY",
+    ),
+    "openrouter": _OpenAICompatibleVendor(
+        base_url="https://openrouter.ai/api/v1/",
+        key_setting="openrouter_api_key",
+        key_env_var="OPENROUTER_API_KEY",
+    ),
+    "groq": _OpenAICompatibleVendor(
+        base_url="https://api.groq.com/openai/v1/",
+        key_setting="groq_api_key",
+        key_env_var="GROQ_API_KEY",
+    ),
+}
+
+SUPPORTED_PROVIDERS: tuple[str, ...] = ("scripted", "anthropic", *_OPENAI_COMPATIBLE_VENDORS)
 
 _cached_provider: LLMPort | None = None
 _override: LLMPort | None = None
@@ -25,19 +72,65 @@ def get_llm_provider(app_data: AppData) -> LLMPort:
     global _cached_provider
     if _override is not None:
         return _override
-    if _cached_provider is not None:
-        return _cached_provider
+    if _cached_provider is None:
+        _cached_provider = _build_provider(app_data)
+    return _cached_provider
 
-    if settings.llm_provider == "anthropic":
+
+def _require_key(value: SecretStr | None, env_var: str, provider: str) -> str:
+    key = value.get_secret_value().strip() if value is not None else ""
+    if not key:
+        raise LLMConfigError(f"LLM_PROVIDER={provider} but {env_var} is not set (see .env.example)")
+    return key
+
+
+def _configured_model() -> str | None:
+    model = (settings.llm_model or "").strip()
+    return model or None
+
+
+def _build_provider(app_data: AppData) -> LLMPort:
+    provider_name = settings.llm_provider.strip().lower()
+
+    if provider_name == "scripted":
+        logger.info("LLM provider=scripted (offline, no external calls)")
+        return ScriptedProvider(app_data)
+
+    if provider_name == "anthropic":
         from app.agent.providers.anthropic_provider import AnthropicProvider
 
-        if not settings.anthropic_api_key:
-            raise RuntimeError(
-                "LLM_PROVIDER=anthropic but ANTHROPIC_API_KEY is not set (see .env.example)"
-            )
-        _cached_provider = AnthropicProvider(
-            api_key=settings.anthropic_api_key, model=settings.anthropic_model
+        api_key = _require_key(settings.anthropic_api_key, "ANTHROPIC_API_KEY", provider_name)
+        model = _configured_model() or settings.anthropic_model
+        logger.info("LLM provider=anthropic model=%s", model)
+        return AnthropicProvider(
+            api_key=api_key,
+            model=model,
+            timeout_seconds=settings.llm_timeout_seconds,
+            max_tokens=settings.llm_max_tokens,
         )
-    else:
-        _cached_provider = ScriptedProvider(app_data)
-    return _cached_provider
+
+    vendor = _OPENAI_COMPATIBLE_VENDORS.get(provider_name)
+    if vendor is None:
+        raise LLMConfigError(
+            f"Unknown LLM_PROVIDER={settings.llm_provider!r}; "
+            f"expected one of: {', '.join(SUPPORTED_PROVIDERS)}"
+        )
+
+    from app.agent.providers.openai_compatible import OpenAICompatibleProvider
+
+    api_key = _require_key(getattr(settings, vendor.key_setting), vendor.key_env_var, provider_name)
+    vendor_model = _configured_model()
+    if vendor_model is None:
+        raise LLMConfigError(
+            f"LLM_PROVIDER={provider_name} requires LLM_MODEL (a tool-calling model id; "
+            "see .env.example)"
+        )
+    logger.info("LLM provider=%s model=%s", provider_name, vendor_model)
+    return OpenAICompatibleProvider(
+        name=provider_name,
+        base_url=vendor.base_url,
+        api_key=api_key,
+        model=vendor_model,
+        timeout_seconds=settings.llm_timeout_seconds,
+        max_tokens=settings.llm_max_tokens,
+    )

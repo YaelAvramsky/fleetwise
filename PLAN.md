@@ -111,7 +111,7 @@ Phase numbers refer to §7. "Ref" means the reference results in §10.
 | AGENT-06 | Escalation message "חסר לי X, שאלתי את הנציג". In the meantime, show today's situation; the alternative is marked pending | S1 script, tips | M | 5 | `ask_representative` tool → `RepQuestion` row; the alternative status is `pending_rep` | API test: the question is created and the conversation status becomes `waiting_for_rep` |
 | AGENT-07 | Resume from the same point after the rep answers | S1 | M | 4, 5 | The answer is stored as a system event. The deterministic `apply_rep_answer()` (UIR-02) writes the typed answer into the question's target field, and the engine recomputes. Then the LLM writes the follow-up, exactly once per answer (PER-05). The LLM never reads values out of the rep's answer | Test per question kind: answer → the comparison updates even if the LLM is down. Exactly one follow-up message is appended (PER-05 concurrency tests) |
 | AGENT-08 | Every scenario type: other car, electric, family track, waiver, and waiver → car | S1 | M | 5 | Scenario union in the engine plus tools | Scripted conversation per sample employee |
-| AGENT-09 | Provider-agnostic LLM adapter plus a scripted provider for tests and offline demo (your decision) | Your answer | M | 5 | `LLMPort` protocol. One concrete provider (default: Anthropic Claude, §6 A22). A `ScriptedProvider` replays recorded turns | Tests run without network. The provider is selected with the env var `LLM_PROVIDER` |
+| AGENT-09 | Provider-agnostic LLM adapter plus a scripted provider for tests and offline demo (your decision) | Your answer | M | 5 | `LLMPort` protocol. One concrete provider (default: Anthropic Claude, §6 A22). A `ScriptedProvider` replays recorded turns | Tests run without network. The provider is selected with the env var `LLM_PROVIDER`. Extended by Phase 11a (LLM-01..08): Gemini, OpenRouter and Groq through one OpenAI-compatible adapter, selected by env vars only |
 | AGENT-10 | Data correction mid-conversation | S1 "תיקון נתונים" | M | 5, 6 | `update_profile` tool plus a deterministic profile edit endpoint. Both trigger a recompute | Test: change base salary → the comparison is recalculated |
 | AGENT-11 | Ask for the occupation (needed for every scenario: group check BR-13 and waiver BR-08), the children count (needed only for the family track), and the current situation (resolved per DATA-11) | Derived from BR-03, BR-08, BR-13, DATA-11 | M | 5 | Part of `missing_fields`. The occupation is always required; the children count only when a family car is in scope. The occupation is asked once, with a choice from the table offered | Tests: an EV question with no occupation → asks for it once, with no escalation. A waiver question with an occupation not in the table → the employee is asked to pick from the table |
 | AGENT-12 | Answer within about a minute | S1 "עונה בדקה" | H | 9 | Agent-loop step cap, LLM timeout, in-memory CSV index | Measured p95 per turn < 15 s with the live provider |
@@ -272,7 +272,8 @@ fleetwise/
 │  │  ├─ domain/                # PURE, no I/O: money.py, models.py (Scenario union), eligibility.py,
 │  │  │                         #   net_calc.py (scenario_net), gross_up.py, comparison.py, explain_he.py,
 │  │  │                         #   missing.py, rep_answers.py (answer models + apply_rep_answer)
-│  │  ├─ agent/                 # llm_port.py, providers/{anthropic_provider,scripted}.py,
+│  │  ├─ agent/                 # llm_port.py, llm_factory.py, providers/{anthropic_provider,
+│  │  │                         #   openai_compatible,scripted}.py,
 │  │  │                         #   tools.py, orchestrator.py, prompts/system_he.md
 │  │  ├─ persistence/           # db.py, orm.py, repositories.py
 │  │  └─ api/                   # schemas.py, errors.py, routers/{conversations,rep,catalogue,vehicles,health}.py
@@ -383,7 +384,7 @@ Not used: no state-management library, no Redis or queue (a FastAPI background t
 | A19 | Authentication is not specified | — | Shared rep token in env. Employee access via an unguessable conversation UUID. Documented as a pilot gap (SSO and RBAC) |
 | A20 | The repo is not git-initialized; you run all git and GitHub operations | env | I will provide exact git commands at each phase boundary and never run them myself |
 | A21 | "עד גיל 23": inclusive or exclusive? | S1, S3 | Inclusive (≤ 23). The bot asks for the count of children aged 23 or under |
-| A22 | Which concrete LLM provider sits behind the adapter? | D1 | Default: Anthropic Claude (`anthropic` SDK 0.122 already installed; model from env, for example `claude-sonnet-5-5`). Needs an `ANTHROPIC_API_KEY` for live mode; the scripted provider works without one. Data handling follows SEC-08 |
+| A22 | Which concrete LLM provider sits behind the adapter? | D1 | Default: Anthropic Claude (`anthropic` SDK 0.122 already installed; model from env, for example `claude-sonnet-5-5`). Needs an `ANTHROPIC_API_KEY` for live mode; the scripted provider works without one. Data handling follows SEC-08. **Extended 2026-10-21 (Phase 11a):** Anthropic stays one option; `gemini`, `openrouter` and `groq` are added behind the same port |
 | A23 | Variable commissions ("about 1,000") | S1 script | Used as the stated monthly amount; the explanation notes it is an estimate |
 | A24 | Excel `קרא אותי` names the file `strauss-rules.json` | S4 | All file paths are configurable via env; defaults point to the real filenames |
 | A25 | In live mode, typed salary data reaches the external LLM provider. This is inherent, because the spec requires a chat that collects salary | S1, SEC-08 | Allowed for the hackathon (the demo data is fictitious) under SEC-08. Before any real employee data: a provider data-processing agreement, no training on inputs, a retention limit, and your sign-off. Proposed notice: "השיחה מעובדת על ידי שירות AI חיצוני. אין להזין שם, תעודת זהות או פרטי קשר." |
@@ -405,7 +406,7 @@ These were business or schedule questions the sources did not answer. All five a
 
 ### 6.4 External dependencies
 - Docker Desktop must be running for Postgres.
-- An LLM API key is needed for live conversation; tests and demo fall back to the scripted provider.
+- An LLM API key is needed for live conversation (Anthropic, Gemini, OpenRouter or Groq, per `LLM_PROVIDER`). The default `LLM_PROVIDER=scripted` needs none; the automated tests are pinned to it whatever `.env` says (LLM-07). A configured live provider never falls back to scripted (LLM-02).
 - npm and PyPI access for installing packages (Phase 1).
 
 ---
@@ -680,6 +681,67 @@ Deliverable: `PLAN.md`. Gate met: Q1–Q5 are answered (§6.3) and the 2026-10-2
 ### Phase 11: Optional enhancements
 See §13. Starts only after Phases 1–10 pass and you approve.
 
+### Phase 11a: Multi-provider LLM support *(approved deviation, 2026-10-21)*
+- **Deviation.** §13 item 8 ("a second concrete LLM provider") is pulled ahead of Phases 8–10 at your explicit request (2026-10-21). It is backend-only and changes no API contract, DB schema or frontend code, so Phases 8–10 proceed afterwards unchanged. Estimate: 4–6 h.
+- **Goal.** Switch the live LLM between vendors by environment variables only (`LLM_PROVIDER`, `LLM_MODEL`, the vendor's API key), with no code change.
+- **Review findings (state before this phase).**
+  - Already provider-agnostic and preserved unchanged: `LLMPort`/`LLMMessage`/`ToolCall`/`ToolSpec`/`LLMError` (`agent/llm_port.py`); the orchestrator and continuation loops, which depend only on the port and fall back to Hebrew templates on `LLMError` (SEC-06); the output guard (SEC-07); redaction (SEC-08); `TOOL_SPECS` (plain JSON Schema accepted by every target vendor); the deterministic engine; `ScriptedProvider`.
+  - Gap 1: `llm_factory.py` silently built the scripted provider for any `LLM_PROVIDER` other than `anthropic` (including `gemini` or a typo).
+  - Gap 2: provider config was validated lazily, on the first chat message, not at startup.
+  - Gap 3: the test suite did not pin the provider, and `check.ps1` runs pytest from the repo root, so `.env` is read — `LLM_PROVIDER=gemini` in `.env` would make the API suites call a live vendor.
+  - Gap 4: API keys were plain `str` (visible in `repr(settings)`); no `LLM_MODEL`; the timeout was hardcoded; provider failures were not logged, so a wrong model name looked only like the Hebrew fallback.
+  - Gap 5: `test_no_secrets.py` knew only Anthropic key patterns.
+  - SPEC.md names no LLM vendor, so there is no SPEC conflict; A22 is extended, not replaced. SEC-08/A25: Gemini's free tier may use prompts for training — acceptable only for the fictional demo data, documented per provider in SUMMARY.
+- **Design.** Gemini (`https://generativelanguage.googleapis.com/v1beta/openai`), OpenRouter (`https://openrouter.ai/api/v1`) and Groq (`https://api.groq.com/openai/v1`) all expose an OpenAI-compatible Chat Completions endpoint with function calling and Bearer auth, so **one new adapter**, `agent/providers/openai_compatible.py`, covers all three. It uses `httpx` (already installed at 0.28.1 as a dependency of `anthropic`; now declared directly), not the `openai` SDK: no new download (PyPI TLS issue, README "Troubleshooting"), and the SDK would drop Gemini's non-standard `extra_content`. The native Gemini API was rejected because it carries the key in the URL query string.
+  - Message mapping: system/user/assistant text map directly; an assistant tool call becomes `tool_calls[0]` with JSON-string `arguments`; a tool result becomes `role: tool` with `tool_call_id`. `tools` is omitted when empty (continuation). No message `name` field is sent (Groq rejects `messages[].name`). No `temperature` (parity with Anthropic).
+  - Response: the first tool call wins (AGENT-03 single-call contract, parity with Anthropic); invalid or non-object `arguments`, no choices, or neither text nor tool call raise `LLMError`; a missing call id is generated.
+  - Gemini 3 thought signatures: Gemini returns a signature in `tool_calls[i].extra_content` and rejects (400) a follow-up request that omits it. `ToolCall` gains one optional field, `provider_extra` (default `None`, excluded from equality), which the adapter fills and echoes back. The orchestrator already re-sends the same `ToolCall` object within a turn, so it needs no change. It is never persisted (signatures are validated for the current turn only).
+  - Reliability: timeout `LLM_TIMEOUT_SECONDS` (default 20, now also used by Anthropic); at most 2 retries, only on HTTP 429/500/502/503/504 and connection errors, backoff 0.5 s then 1 s, `Retry-After` honoured only up to 5 s; read timeouts and other 4xx are not retried, so one call stays near one timeout, well under the 90 s turn lease (AGENT-12).
+  - Errors and secrets: `LLMError` text and the `logger.warning` line carry only provider, model, HTTP status or exception type, and attempt — never the body, headers or key. Keys are `SecretStr` in settings.
+  - Factory: a registry of OpenAI-compatible vendors (name → base URL and key env var) plus the existing `anthropic` and `scripted` branches. `LLM_PROVIDER` is trimmed and lower-cased. An unknown name, a missing or blank key, or a missing `LLM_MODEL` raises `LLMConfigError` naming the env var; **no fallback to scripted**. Anthropic uses `LLM_MODEL` if set, else `ANTHROPIC_MODEL` (backward compatible). `LLM_MODEL` is required for the new vendors (no vendor model IDs hardcoded in code — they go stale). The app's lifespan builds the provider eagerly, so misconfiguration stops startup, and logs the active provider and model (never the key).
+  - No change to: API contracts (`docs/API.md`), DB and migrations, frontend, guard, redaction, tools, engine, rules config.
+- **Switching (env vars only; restart required — the provider is built once per process).**
+
+  | Provider | Env vars |
+  |---|---|
+  | Scripted (default) | `LLM_PROVIDER=scripted` |
+  | Anthropic | `LLM_PROVIDER=anthropic`, `ANTHROPIC_API_KEY`, optional `LLM_MODEL` (else `ANTHROPIC_MODEL`) |
+  | Gemini | `LLM_PROVIDER=gemini`, `LLM_MODEL` (e.g. `gemini-2.5-flash`), `GEMINI_API_KEY` |
+  | OpenRouter | `LLM_PROVIDER=openrouter`, `LLM_MODEL` (a tool-capable model id), `OPENROUTER_API_KEY` |
+  | Groq | `LLM_PROVIDER=groq`, `LLM_MODEL` (e.g. `openai/gpt-oss-120b`), `GROQ_API_KEY` |
+
+  Exceptions: the model must support tool calling; Hebrew quality and tool-following vary by model (numbers and verdicts stay guarded by the engine and SEC-07); Gemini thinking models count reasoning tokens toward `LLM_MAX_TOKENS` (default 1024); a vendor that is not OpenAI-compatible still needs a new adapter.
+- **Requirements (traceability).**
+
+  | ID | Requirement | Satisfies | Acceptance test |
+  |---|---|---|---|
+  | LLM-01 | Switch provider through environment variables only | Goal, AGENT-09, D1 | `tests/agent/test_llm_factory.py`: each provider builds the right adapter, base URL and model |
+  | LLM-02 | Unknown provider or missing key/model fails at startup; never falls back | SEC-06, your rule | factory error tests; lifespan test |
+  | LLM-03 | Gemini/OpenRouter/Groq tool calling maps onto the unchanged port | AGENT-03, AGENT-09 | `tests/agent/test_openai_compatible_provider.py` mapping tests; orchestrator integration through `POST /messages` |
+  | LLM-04 | Gemini thought signatures preserved within a turn | AGENT-09 | `extra_content` round-trip test; Gemini live smoke |
+  | LLM-05 | Timeout, bounded retry, 429 handling; malformed reply → `LLMError` → Hebrew template | SEC-06, AGENT-12 | retry, timeout and malformed-reply tests |
+  | LLM-06 | Keys never logged, printed or committed; masked in reprs | SEC-01, SEC-04 | caplog and repr tests; `test_no_secrets` patterns for Google, Groq and OpenRouter keys |
+  | LLM-07 | Automated tests never call a live provider, whatever `.env` says | SEC-08 (5), AGENT-09 | conftest pin plus its test |
+  | LLM-08 | Guard, redaction and the deterministic engine apply unchanged to every provider | AGENT-04, SEC-07, SEC-08 | orchestrator integration incl. a fabricated-amount reply → template; all §10 goldens still green |
+- **Tasks (each followed by ruff, mypy and the affected pytest).**
+  1. This PLAN.md section.
+  2. Settings (`LLM_MODEL`, `LLM_TIMEOUT_SECONDS`, `LLM_MAX_TOKENS`, `GEMINI_API_KEY`, `OPENROUTER_API_KEY`, `GROQ_API_KEY`; keys as `SecretStr`), the `ToolCall.provider_extra` field, the factory registry with `LLMConfigError`; factory tests; the conftest pin.
+  3. `OpenAICompatibleProvider` and its offline tests (`httpx.MockTransport`, injected sleep); `httpx==0.28.1` in runtime dependencies.
+  4. Eager provider build and log line in the `main.py` lifespan; Anthropic timeout from settings.
+  5. Orchestrator integration test (Postgres) through the new adapter; `test_no_secrets` patterns.
+  6. Full gate `scripts\check.ps1 -Phase 7` (every suite so far).
+  7. Gemini live smoke (approved by you): fictional E-001 conversation, env vars set for the process only, key never printed. OpenRouter and Groq are verified with mocked HTTP only.
+  8. Docs: `.env.example`, README "Agent / LLM provider", SUMMARY (providers, what was and was not verified, per-provider data handling), CLAUDE.md status. `docs/API.md` unchanged (no contract change).
+- **Acceptance.** `check.ps1 -Phase 7` exits 0 with the new tests included; `LLM_PROVIDER=foo` refuses to start; with `LLM_PROVIDER=gemini` in `.env`, pytest still makes no network call; no key appears in logs, errors, reprs or the tree; a fabricated amount through the new adapter shows the template; the Gemini live smoke result is reported as observed.
+- **Rollback.** Additive: `LLM_PROVIDER=scripted` or `anthropic` restores the previous behaviour with no code change; reverting the PR needs no DB or API migration.
+- **Covers:** AGENT-09 (extended), D1, A22 (extended), SEC-01/04/06/07/08 (provider side), LLM-01..08.
+- **Outcome (2026-10-21).**
+  - `check.ps1 -Phase 7` exits 0, with the new adapter, factory, startup and integration tests included.
+  - Gemini live smoke: real tool calls and Hebrew replies worked; the Gemini 3 thought signature round trip was confirmed live (4 of 4 echoed, no 400); the free tier's 429 was handled (retries, logged, Hebrew fallback).
+  - Not reached live: the full E-001 numbers. With `gemini-2.5-flash` the model searched the Tax Authority CSV instead of the catalogue; the `gemini-3.5-flash` run that did pick CAR-09 hit the quota on the next turn. These are model and prompt behaviour; the numbers through the same adapter and loop are proven by the mocked integration test.
+  - Dev-machine note: live calls need `SSL_CERT_FILE` because of TLS interception (README "Troubleshooting").
+  - Not changed (outside this phase's scope): prompt tuning for catalogue matching.
+
 **Roadmap tiers.** MVP = Phases 1–8 (every M requirement). Hardening = Phase 9 (H items) plus Phase 10. Optional = Phase 11.
 
 ---
@@ -793,7 +855,11 @@ Additional scenario tests (non-reference, rule-derived):
 | R5 | Spec ambiguity resolved wrongly (A3–A27, Q2–Q5) | M | M | Your approval of §6.2 and answers to §6.3 before the blocked phase; every assumption documented in SUMMARY |
 | R13 | Hackathon deadline reached before all mandatory deliverables are done | **Confirmed, not just likely** (§7.1: 56 h estimated vs. ~28 h budgeted from Q1) | H | The Phase 1 gate as an early pace checkpoint, then Phases 3/5/7; README and SUMMARY maintained from Phase 1; the Q4 fallback order (F5 → F4 → F1–F3, ~8–10 h); if that is not enough, an explicit MVP-scope decision from you at the first checkpoint that shows it; a never-cut list |
 | R14 | Rep cannot answer an escalation, so the conversation stays pending | M | M | Only deterministically blocked, structured kinds are created (§5.5); allow-listed context per kind; identifier per Q2; typed answers with deterministic resume |
-| R6 | No LLM key at demo time | M | M | ScriptedProvider demo mode |
+| R6 | No LLM key at demo time | M | M | ScriptedProvider demo mode; or any one of four live vendors by env vars (Phase 11a) |
+| R15 | Gemini's OpenAI-compatible layer (beta) differs from its docs (thought signatures, `content: null`, tool messages) | M | M | `extra_content` round-trip; Gemini live smoke in Phase 11a; on failure, report and propose a native Gemini adapter as a separate, approved change |
+| R16 | A switched-to model is weak at Hebrew or tool calling, or lacks tool support | M | M | Step cap and SEC-07 guard bound the damage; the provider error is logged (no content); README lists tool support as a requirement |
+| R17 | Free-tier rate limits (429) or free-tier training on inputs | M | M | Bounded retry honouring short `Retry-After`, then the Hebrew fallback; per-provider data-handling note in SUMMARY; paid/no-training account and DPA before real data (A25) |
+| R18 | A live key in `.env` makes the test suite call a vendor | M | H | Tests pinned to `LLM_PROVIDER=scripted` in `tests/conftest.py`, with a test (LLM-07) |
 | R7 | Docker or Postgres unavailable on the judge's machine | L | M | README prerequisites; compose healthcheck; clear startup errors |
 | R8 | Hebrew Windows path issues | M | L | Paths always via env, quoted; pathlib; tests on this machine |
 | R9 | Race between rep answer, continuation and employee message | M | M | Turn lease with fencing, conditional rep-answer update, 409s (PER-05) |
@@ -811,7 +877,7 @@ Additional scenario tests (non-reference, rule-derived):
 5. Rep-answer reuse: suggest prior answers for the same car.
 6. Export of the comparison (PDF or print view).
 7. Admin view of the loaded config and data versions.
-8. A second concrete LLM provider behind the adapter.
+8. A second concrete LLM provider behind the adapter. **Pulled forward as Phase 11a (approved 2026-10-21): Gemini, OpenRouter and Groq.**
 
 ---
 
@@ -844,3 +910,4 @@ Each phase is complete only when **all** of the following hold. I report each it
 | 9 | `… check.ps1 -Phase 9` | Hardening tests, axe at 375/1440 px | ☐ |
 | 10 | `… check.ps1 -Phase 10` + clean-copy dry run | Full suite plus README dry run | ☐ |
 | 11 | Per enhancement | Optional; only on request | ☐ |
+| 11a | `… check.ps1 -Phase 7` | Multi-provider LLM (LLM-01..08) offline tests in the existing suites; Gemini live smoke = extra evidence | ☐ |

@@ -1,8 +1,8 @@
 """The live provider (A22, AGENT-09 default): maps this project's provider-
 agnostic ``LLMPort`` shapes onto the Anthropic Messages API's tool-use
 format. Never imported eagerly by anything that must work offline - the
-scripted suite never instantiates this class (``app/main.py`` only builds it
-when ``settings.llm_provider == "anthropic"``).
+scripted suite never instantiates this class (``llm_factory.py`` only builds
+it when ``settings.llm_provider == "anthropic"``).
 """
 
 from __future__ import annotations
@@ -55,16 +55,19 @@ def _to_anthropic_messages(messages: list[LLMMessage]) -> list[dict[str, Any]]:
 class AnthropicProvider:
     """Implements ``LLMPort`` structurally (see ``llm_port.py``)."""
 
-    def __init__(self, *, api_key: str, model: str, timeout_seconds: float = 20.0) -> None:
+    def __init__(
+        self, *, api_key: str, model: str, timeout_seconds: float = 20.0, max_tokens: int = 1024
+    ) -> None:
         self._client = anthropic.Anthropic(api_key=api_key, timeout=timeout_seconds)
         self._model = model
+        self._max_tokens = max_tokens
 
     def complete(
         self, *, system: str, messages: list[LLMMessage], tools: list[ToolSpec]
     ) -> LLMResponse:
         kwargs: dict[str, Any] = {
             "model": self._model,
-            "max_tokens": 1024,
+            "max_tokens": self._max_tokens,
             "system": system,
             "messages": _to_anthropic_messages(messages),
         }
