@@ -53,7 +53,14 @@ export function ChatPanel({ messages, busy, sending, pendingText, notice, onSend
   return (
     <section className="panel chat-panel" aria-labelledby="chat-title">
       <h2 id="chat-title">{he.chat.title}</h2>
-      <ol className="chat-log" ref={listRef} aria-live="polite">
+      {/* Focusable so keyboard users can scroll the history (NFR-01). */}
+      <ol
+        className="chat-log"
+        ref={listRef}
+        aria-live="polite"
+        aria-label={he.chat.logLabel}
+        tabIndex={0}
+      >
         <li className="chat-message chat-assistant chat-intro">
           <span className="chat-author">{he.chat.botLabel}</span>
           <p>{he.chat.intro}</p>
