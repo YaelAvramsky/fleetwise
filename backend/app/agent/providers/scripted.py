@@ -394,18 +394,18 @@ class ScriptedProvider:
             alternatives = compare_result.get("alternatives") or []
             today_net = compare_result.get("todayNetDisplay")
             parts: list[str] = []
-            if today_net is not None:
-                parts.append(f"היום: נטו {today_net} ₪")
+            if isinstance(today_net, int):
+                parts.append(f"היום: נטו {today_net:,} ₪")
             for alt in alternatives if isinstance(alternatives, list) else []:
                 if not isinstance(alt, dict):
                     continue
                 label = alt.get("label") or alt.get("choice")
                 if alt.get("eligible") is False:
                     parts.append(f"{label}: לא ניתן לבחור - {alt.get('reason')}")
-                elif alt.get("netDisplay") is not None:
-                    net, diff = alt.get("netDisplay"), alt.get("diffDisplay")
+                elif isinstance(net := alt.get("netDisplay"), int):
+                    diff = alt.get("diffDisplay")
                     explanation = alt.get("explanation") or ""
-                    summary = f"{label}: נטו {net} ₪ (הפרש {diff:+d} ₪). {explanation}"
+                    summary = f"{label}: נטו {net:,} ₪ (הפרש {diff:+,d} ₪). {explanation}"
                     parts.append(summary.strip())
             if parts:
                 return " · ".join(parts)
