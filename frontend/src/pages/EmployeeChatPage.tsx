@@ -15,7 +15,7 @@ import { CurrentCarPicker } from '../components/CurrentCarPicker'
 import { ProfileCard } from '../components/ProfileCard'
 import { RepContactField } from '../components/RepContactField'
 import { he } from '../strings.he'
-import { isStale, POLL_INTERVAL_MS, shouldPoll } from '../viewModel'
+import { hasOpenIdentifyingQuestion, isStale, POLL_INTERVAL_MS, shouldPoll } from '../viewModel'
 
 const CONVERSATION_PARAM = 'c'
 
@@ -108,6 +108,7 @@ export function EmployeeChatPage() {
     setSending(true)
     setPendingText(text)
     setChatNotice(null)
+    setRepContactSaved(false)
     try {
       accept(await api.postMessage(conversationId, text))
     } catch (err) {
@@ -146,8 +147,10 @@ export function EmployeeChatPage() {
   async function saveRepContact(employeeNumber: string) {
     if (!conversationId) return
     await api.setRepContact(conversationId, employeeNumber)
-    setRepContactSaved(true)
-    accept(await api.getConversation(conversationId))
+    const refreshed = await api.getConversation(conversationId)
+    accept(refreshed)
+    // When the waiting question went out, the advisor says so in the chat.
+    setRepContactSaved(!hasOpenIdentifyingQuestion(refreshed))
   }
 
   const header = (
