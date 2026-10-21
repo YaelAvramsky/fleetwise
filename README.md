@@ -11,7 +11,8 @@ screen (`/rep`) lists open questions, shows only what each question needs, takes
 question kind, and the employee's conversation resumes from the same point — with the rep's answer
 shown in the chat, the comparison recomputed, and exactly one follow-up. All values are rendered
 from the backend engine, none computed in the browser. `LLM_PROVIDER=scripted` (the default)
-drives the whole suite with no network call; `anthropic` is the live option.
+drives the whole suite with no network call; `anthropic`, `gemini`, `openrouter` and `groq`
+are the live options, switched by environment variables only (see "Agent / LLM provider").
 
 ## Stack
 
@@ -73,7 +74,7 @@ The table then shows 11,032 ₪ → 11,693 ₪ (+661 ₪). Everything can also b
 without the chat: "הנתונים שלך" (profile), "המצב היום" (current car — catalogue, Tax Authority
 search with narrowing, waiver, or no car) and "חלופות להשוואה" (alternatives) all call the
 deterministic endpoints directly, with no LLM involved. The scripted provider only understands
-fixed phrasings like these; free-form Hebrew needs `LLM_PROVIDER=anthropic`.
+fixed phrasings like these; free-form Hebrew needs a live provider (see "Agent / LLM provider").
 
 ### Using the representative screen
 
@@ -143,7 +144,28 @@ The original file at the repo root is left untouched as a reference. A pilot rep
 `LLM_PROVIDER` (see `.env.example`) selects what answers `POST /api/conversations/{id}/messages`:
 
 - `scripted` (the default): a deterministic, offline provider (`app/agent/providers/scripted.py`) that drives the same tool-calling loop a real model would, with no network call. Every automated test and the offline demo use this.
-- `anthropic`: the live provider (`app/agent/providers/anthropic_provider.py`). Requires `ANTHROPIC_API_KEY`; `ANTHROPIC_MODEL` defaults to `claude-sonnet-5`. The agent never computes a number or decides eligibility itself in either mode — every tool call bottoms out in `app/domain/` and `app/data/` (AGENT-04).
+- `anthropic`: `app/agent/providers/anthropic_provider.py` (Anthropic Messages API).
+- `gemini`, `openrouter`, `groq`: one adapter, `app/agent/providers/openai_compatible.py`, for any vendor with an OpenAI-compatible Chat Completions endpoint. The vendor's base URL comes from a registry in `app/agent/llm_factory.py`; adding another such vendor is one entry there.
+
+Switching provider is configuration only. Set these in `.env` (or the process environment) and restart the backend, because the provider is built once at startup:
+
+| Provider | `LLM_PROVIDER` | Also required | `LLM_MODEL` |
+|---|---|---|---|
+| Offline (default) | `scripted` | — | — |
+| Anthropic | `anthropic` | `ANTHROPIC_API_KEY` | optional; falls back to `ANTHROPIC_MODEL` (`claude-sonnet-5`) |
+| Google Gemini | `gemini` | `GEMINI_API_KEY` | required, e.g. `gemini-2.5-flash` |
+| OpenRouter | `openrouter` | `OPENROUTER_API_KEY` | required, a tool-calling model id |
+| Groq | `groq` | `GROQ_API_KEY` | required, e.g. `openai/gpt-oss-120b` |
+
+You can keep every key in `.env` and switch with just `LLM_PROVIDER` and `LLM_MODEL`. `LLM_TIMEOUT_SECONDS` (default 20) and `LLM_MAX_TOKENS` (default 1024) apply to every live provider. The startup log line `LLM provider=<name> model=<model>` confirms which one is active.
+
+- **Fail fast, never fall back.** An unknown `LLM_PROVIDER`, a missing or blank key, or a missing `LLM_MODEL` stops the backend at startup with an error naming the variable to fix. A live provider never silently turns into `scripted`.
+- **The model must support tool calling.** Hebrew quality and tool-following vary by model; numbers and eligibility verdicts are still guarded by the engine and the output guard below. Gemini thinking models count reasoning tokens toward `LLM_MAX_TOKENS`, so raise it if replies come back empty.
+- **Failures are visible but not fatal.** A timeout, an HTTP error (rate limit, bad key, unknown model) or a malformed reply logs one warning (provider, model, status, attempt; never the key, the prompt or the vendor's response body) and the employee gets the Hebrew fallback message. HTTP 429/5xx and connection errors are retried at most twice, with a short backoff or a `Retry-After` of up to 5 s; timeouts and other 4xx are not retried.
+- **Tests never call a live provider.** `backend/tests/conftest.py` pins the suite to `scripted` whatever `.env` says; the live adapters are tested against mocked HTTP.
+- **Data handling (SEC-08).** In live mode the redacted conversation goes to the chosen vendor. Free tiers may use inputs for training (Google's free Gemini tier does), which is acceptable only for this project's fictional demo data; see SUMMARY.md for what a pilot needs.
+
+The agent never computes a number or decides eligibility itself in any mode — every tool call bottoms out in `app/domain/` and `app/data/` (AGENT-04).
 
 The agent never asks for a name, ID number, phone or email (SEC-08); if an employee types one anyway, it is redacted (`app/agent/redaction.py`) before being stored or sent to the model. An output guard (`app/agent/guard.py`) rejects any LLM-authored number that cannot be traced back to the employee's own words or a tool result, and rejects eligibility-verdict phrasing outright, falling back to a deterministic Hebrew template rather than ever showing an ungrounded claim (SEC-07).
 
@@ -180,6 +202,15 @@ scripts/   check.ps1 — the phase gate command
 ## Troubleshooting
 
 **`pip install` fails with `CERTIFICATE_VERIFY_FAILED` but `npm install` works.** Some networks run a content-filtering or antivirus TLS interceptor (seen on this project's dev machine: NetFree + AVG). If `npmjs.org` is allow-listed but `pypi.org` is not, `pip` will fail TLS verification no matter which CA bundle you pass it. Allow `pypi.org` and `files.pythonhosted.org` in the filter, or run `pip install` from a network without interception, then resume from the repo root.
+
+**A live LLM provider only ever answers with the Hebrew fallback, and the log shows `error=ConnectError`.** On a network with a TLS interceptor (see the previous item), Python's bundled CA list does not trust the interceptor's certificate, even though `curl` and browsers (which use the Windows certificate store) connect fine. `httpx` honours `SSL_CERT_FILE`, so export the Windows trusted roots to a PEM file once and point the variable at it; this keeps certificate verification on:
+
+```powershell
+.\backend\.venv\Scripts\python.exe -c "import ssl; open('windows-roots.pem','w').write(''.join(ssl.DER_cert_to_PEM_cert(c) for s in ('ROOT','CA') for c,e,t in ssl.enum_certificates(s) if e=='x509_asn'))"
+$env:SSL_CERT_FILE = (Resolve-Path windows-roots.pem).Path
+```
+
+The file is machine-specific and git-ignored. This affects the `anthropic` provider the same way.
 
 **`mypy` reports "Library stubs not installed for openpyxl".** `types-openpyxl` could not be installed on this dev machine due to the TLS issue above. `backend/pyproject.toml` has a `[[tool.mypy.overrides]]` entry (`module = "openpyxl.*"`, `ignore_missing_imports = true`) so the gate passes without it; install `types-openpyxl` and remove that override if your network allows it.
 
