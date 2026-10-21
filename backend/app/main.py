@@ -8,6 +8,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
 
+from app.agent.llm_factory import get_llm_provider
 from app.agent.sweeper import sweep_once
 from app.api.errors import register_error_handlers
 from app.api.routers import catalogue as catalogue_router
@@ -64,6 +65,9 @@ def create_app(*, database_url: str | None = None) -> FastAPI:
         )
         app.state.engine = engine
         app.state.session_factory = session_factory
+        # Fail fast on a misconfigured LLM_PROVIDER/LLM_MODEL/key (LLM-02),
+        # instead of on the first chat message.
+        get_llm_provider(app.state.data)
         sweep_task = asyncio.create_task(_sweep_loop())
         yield
         sweep_task.cancel()

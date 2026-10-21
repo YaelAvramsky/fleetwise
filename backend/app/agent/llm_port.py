@@ -1,6 +1,7 @@
 """Provider-agnostic LLM boundary (AGENT-09, D1). The orchestrator, tools and
 guard modules depend only on this protocol - swapping ``ScriptedProvider`` for
-``AnthropicProvider`` touches no other file in ``app/agent``.
+``AnthropicProvider`` or ``OpenAICompatibleProvider`` (Gemini, OpenRouter,
+Groq) touches no other file in ``app/agent``.
 
 A turn is modelled as a strict alternation: the model either returns final
 text, or exactly one tool call that the orchestrator must execute before
@@ -10,7 +11,7 @@ is enough for every tool in this project (AGENT-03).
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Literal, Protocol
 
 Role = Literal["user", "assistant", "tool"]
@@ -25,9 +26,16 @@ class ToolSpec:
 
 @dataclass(frozen=True, slots=True)
 class ToolCall:
+    """``provider_extra`` is opaque provider data that must be echoed back
+    with this call later in the same turn (Gemini's thought signature, sent
+    as ``extra_content``). It is never persisted: the orchestrator re-sends
+    this same object within a turn, and Gemini validates signatures for the
+    current turn only."""
+
     id: str
     name: str
     arguments: dict[str, Any]
+    provider_extra: dict[str, Any] | None = field(default=None, compare=False)
 
 
 @dataclass(frozen=True, slots=True)
@@ -64,7 +72,7 @@ class LLMError(Exception):
 class LLMPort(Protocol):
     """Structural interface - a concrete provider needs no inheritance, only
     a matching ``complete`` method (``providers/scripted.py``,
-    ``providers/anthropic_provider.py``)."""
+    ``providers/anthropic_provider.py``, ``providers/openai_compatible.py``)."""
 
     def complete(
         self, *, system: str, messages: list[LLMMessage], tools: list[ToolSpec]

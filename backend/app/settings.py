@@ -1,5 +1,6 @@
 from pathlib import Path
 
+from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # backend/app/settings.py -> parents[2] is the repo root. Data-file defaults are
@@ -29,10 +30,18 @@ class Settings(BaseSettings):
     # Representative access
     rep_access_token: str = "dev-rep-token"
 
-    # LLM
+    # LLM. llm_provider is validated by app.agent.llm_factory (not here), so
+    # a typo there blocks app startup but not Alembic or other imports.
     llm_provider: str = "scripted"
-    anthropic_api_key: str | None = None
+    llm_model: str | None = None
+    llm_timeout_seconds: float = Field(default=20.0, gt=0)
+    llm_max_tokens: int = Field(default=1024, gt=0)
+    anthropic_api_key: SecretStr | None = None
+    # Used only when LLM_PROVIDER=anthropic and LLM_MODEL is unset (pre-LLM_MODEL .env files).
     anthropic_model: str = "claude-sonnet-5"
+    gemini_api_key: SecretStr | None = None
+    openrouter_api_key: SecretStr | None = None
+    groq_api_key: SecretStr | None = None
 
     # Data file paths (defaults point at the supplied filenames at the repo root)
     rules_config_path: str = str(_REPO_ROOT / "config" / "rules.json")
