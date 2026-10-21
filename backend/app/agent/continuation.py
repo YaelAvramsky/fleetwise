@@ -16,7 +16,7 @@ from decimal import Decimal, InvalidOperation
 from sqlalchemy.orm import Session
 
 from app.agent.amount_format import format_shekel_amounts
-from app.agent.guard import check_output_text, extract_numbers
+from app.agent.guard import check_output_text, extract_numbers, rules_grounded_numbers
 from app.agent.llm_factory import get_llm_provider
 from app.agent.llm_port import LLMError, LLMMessage
 from app.agent.orchestrator import _rows_to_llm_messages
@@ -105,8 +105,12 @@ def attempt_continuation(
         try:
             response = llm.complete(system=SYSTEM_PROMPT_HE, messages=llm_messages, tools=[])
             candidate = response.text or ""
-            grounded = extract_numbers(event_text) | extract_numbers(
-                "\n".join(m.content or "" for m in llm_messages if m.role in ("user", "tool"))
+            grounded = (
+                extract_numbers(event_text)
+                | extract_numbers(
+                    "\n".join(m.content or "" for m in llm_messages if m.role in ("user", "tool"))
+                )
+                | rules_grounded_numbers(app_data.rules)
             )
             if candidate.strip() and not check_output_text(candidate, grounded):
                 final_text = candidate

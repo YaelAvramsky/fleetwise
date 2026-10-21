@@ -14,7 +14,7 @@ from fastapi import APIRouter, Depends
 from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
-from app.agent.orchestrator import run_turn
+from app.agent.orchestrator import run_turn, send_question_held_for_rep_contact
 from app.api.compute import ComputeResult, compute
 from app.api.deps import get_app_data, get_db
 from app.api.errors import ApiError, conflict, not_found, unprocessable
@@ -415,13 +415,71 @@ def set_rep_contact(
     conversation_id: uuid.UUID,
     body: RepContactRequest,
     db: Session = Depends(get_db),
+    app_data: AppData = Depends(get_app_data),
 ) -> None:
     """Q2: write-only for the employee - never echoed back by this endpoint
-    or included in ``GET .../{id}`` (SEC-08)."""
+    or included in ``GET .../{id}`` (SEC-08). If an identifying question was
+    waiting for this number, it is sent now (see
+    ``send_question_held_for_rep_contact``), so the employee does not have to
+    ask again in the chat."""
     conversations = ConversationRepository(db)
     try:
-        conversations.set_rep_contact(conversation_id, {"employeeNumber": body.employeeNumber})
+        conversation = conversations.require(conversation_id)
     except NotFoundError as exc:
         raise not_found(
             "CONVERSATION_NOT_FOUND", "השיחה לא נמצאה", conversationId=str(conversation_id)
         ) from exc
+    was_waiting = _rep_contact_required(
+        conversation, MessageRepository(db).list_for_conversation(conversation_id)
+    )
+    conversations.set_rep_contact(conversation_id, {"employeeNumber": body.employeeNumber})
+    db.commit()  # the number is kept whatever happens below
+    if not was_waiting:
+        return
+
+    lease = conversations.acquire_turn_lease(conversation_id, settings.turn_lease_seconds)
+    db.commit()
+    if not lease.acquired or lease.token is None:
+        # A turn is running; its agent sees the stored number and can send the question.
+        return
+    try:
+        _send_held_question(conversation_id, lease.token, db=db, app_data=app_data)
+    except Exception:
+        db.rollback()
+        conversations.release_turn_lease(conversation_id, lease.token)
+        db.commit()
+        raise
+
+
+def _send_held_question(
+    conversation_id: uuid.UUID, lease_token: uuid.UUID, *, db: Session, app_data: AppData
+) -> None:
+    conversations = ConversationRepository(db)
+    rep_questions = RepQuestionRepository(db)
+    conversation = conversations.require(conversation_id)
+    state = _parse_state(conversation.state)
+    pending = send_question_held_for_rep_contact(
+        conversation_id,
+        db=db,
+        app_data=app_data,
+        conversation_state=state,
+        rep_contact=conversation.rep_contact,
+    )
+    for q in pending:
+        rep_questions.create(
+            conversation_id=conversation_id,
+            kind=str(q["kind"]),
+            target=q["target"],  # type: ignore[arg-type]
+            context=q["context"],  # type: ignore[arg-type]
+            question_text=str(q["question_text"]),
+        )
+    if pending:
+        conversations.save_state(
+            conversation_id,
+            expected_version=conversation.state_version,
+            new_state=state.model_dump(mode="json"),
+            new_status=_derive_status(rep_questions, conversation_id),
+        )
+    if not conversations.release_turn_lease(conversation_id, lease_token):
+        db.rollback()  # the lease was lost mid-way: send nothing (PER-05 fencing)
+    db.commit()

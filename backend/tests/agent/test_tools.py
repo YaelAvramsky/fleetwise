@@ -45,6 +45,19 @@ def _ctx(app_data: AppData, state: ConversationState, *, employee_text: str = ""
 # ---------------------------------------------------------------------------
 
 
+def test_update_profile_stores_the_table_name_for_a_gender_form(app_data: AppData) -> None:
+    profile = E001_PROFILE.model_copy(update={"occupation": None})
+    ctx = _ctx(app_data, ConversationState(profile=profile))
+    execute_tool("update_profile", {"occupation": "מנהלת מוצר"}, ctx)
+    assert ctx.state.profile.occupation == "מנהל/ת מוצר"
+
+
+def test_update_profile_keeps_an_unknown_occupation_as_typed(app_data: AppData) -> None:
+    ctx = _ctx(app_data, ConversationState(profile=E001_PROFILE))
+    execute_tool("update_profile", {"occupation": "מנהלת שיווק"}, ctx)
+    assert ctx.state.profile.occupation == "מנהלת שיווק"  # BR-13 then asks, as before
+
+
 def test_update_profile_accepts_a_grounded_value(app_data: AppData) -> None:
     ctx = _ctx(app_data, ConversationState(), employee_text="הבסיס שלי הוא 18500")
     result = execute_tool("update_profile", {"base_salary": 18500}, ctx)
@@ -214,6 +227,39 @@ def test_check_eligibility_sets_blocked_evidence_on_mismatch(app_data: AppData) 
     assert ctx.blocked_evidence.get("profile_consistency") is True
 
 
+def test_a_blocked_eligibility_check_keeps_the_choice_for_the_comparison(
+    app_data: AppData,
+) -> None:
+    # A live run: the employee named ATTO 3 while the group/occupation check was
+    # blocked; after the rep resolved it, the table had no alternative at all.
+    profile = E001_PROFILE.model_copy(update={"group": "א"})  # table says ג
+    ctx = _ctx(app_data, ConversationState(profile=profile))
+    result = execute_tool("check_eligibility", {"choice": "CAR-10"}, ctx)
+    assert result.llm_view["eligible"] is None
+    assert [a.choice for a in ctx.state.alternatives] == ["CAR-10"]
+
+    execute_tool("check_eligibility", {"choice": "CAR-10"}, ctx)
+    execute_tool("check_eligibility", {"choice": "CAR-99"}, ctx)  # not in the catalogue
+    assert [a.choice for a in ctx.state.alternatives] == ["CAR-10"]
+
+
+def test_an_unknown_children_count_keeps_the_family_car_for_the_comparison(
+    app_data: AppData,
+) -> None:
+    profile = E001_PROFILE.model_copy(update={"children_up_to_max_age": None})
+    ctx = _ctx(app_data, ConversationState(profile=profile))
+    result = execute_tool("check_eligibility", {"choice": "CAR-19"}, ctx)
+    assert result.llm_view["error"] == "MISSING_CHILDREN_COUNT"
+    assert [a.choice for a in ctx.state.alternatives] == ["CAR-19"]
+
+
+def test_an_answered_eligibility_check_leaves_the_comparison_alone(app_data: AppData) -> None:
+    ctx = _ctx(app_data, ConversationState(profile=E001_PROFILE))
+    execute_tool("check_eligibility", {"choice": "CAR-10"}, ctx)
+    execute_tool("check_eligibility", {"choice": "CAR-14"}, ctx)  # a ד car: ineligible
+    assert ctx.state.alternatives == []
+
+
 # ---------------------------------------------------------------------------
 # compare
 # ---------------------------------------------------------------------------
@@ -303,6 +349,53 @@ def test_ask_representative_free_text_always_allowed(app_data: AppData) -> None:
     assert result.llm_view == {"status": "created", "kind": "free_text", "blocking": False}
     assert ctx.pending_rep_questions[0].kind == "free_text"
     assert ctx.pending_rep_questions[0].target is None
+
+
+_TODAY_PARTICIPATION = {
+    "kind": "participation_amount",
+    "target": {"scenario": "today", "field": "participation"},
+}
+
+
+def _today_without_participation(app_data: AppData) -> ToolContext:
+    current = E001_CURRENT.model_copy(update={"participation": None})
+    return _ctx(app_data, ConversationState(profile=E001_PROFILE, current=current))
+
+
+def test_ask_representative_never_sends_an_open_question_again(app_data: AppData) -> None:
+    ctx = _today_without_participation(app_data)
+    ctx.open_questions = [("participation_amount", "today")]
+    result = execute_tool("ask_representative", _TODAY_PARTICIPATION, ctx)
+    assert result.llm_view["error"] == "ALREADY_ASKED"
+    assert ctx.pending_rep_questions == []
+
+
+def test_ask_representative_sends_one_question_per_turn(app_data: AppData) -> None:
+    ctx = _today_without_participation(app_data)
+    first = execute_tool("ask_representative", _TODAY_PARTICIPATION, ctx)
+    second = execute_tool("ask_representative", _TODAY_PARTICIPATION, ctx)
+    assert (first.llm_view["status"], second.llm_view["error"]) == ("created", "ALREADY_ASKED")
+    assert len(ctx.pending_rep_questions) == 1
+
+
+def test_a_participation_question_is_per_scenario(app_data: AppData) -> None:
+    ctx = _today_without_participation(app_data)
+    ctx.open_questions = [("participation_amount", "alt:CAR-10")]  # another car is disputed
+    result = execute_tool("ask_representative", _TODAY_PARTICIPATION, ctx)
+    assert result.llm_view["status"] == "created"
+
+
+def test_an_identifying_question_is_one_per_conversation(app_data: AppData) -> None:
+    profile = E001_PROFILE.model_copy(update={"group": "א"})  # table says ג
+    ctx = _ctx(app_data, ConversationState(profile=profile))
+    ctx.rep_contact = {"employeeNumber": "100001"}
+    ctx.open_questions = [("profile_consistency", "occupation_mismatch")]
+    result = execute_tool(
+        "ask_representative",
+        {"kind": "profile_consistency", "target": {"scenario": "profile", "field": "group"}},
+        ctx,
+    )
+    assert result.llm_view["error"] == "ALREADY_ASKED"
 
 
 def test_execute_unknown_tool_returns_typed_error(app_data: AppData) -> None:

@@ -41,6 +41,7 @@ from app.api.state_schemas import (
 )
 from app.app_data import AppData
 from app.data.catalogue import filter_catalogue_by_group
+from app.data.occupations import match_occupation_name
 from app.data.vehicle_resolution import (
     AmbiguousVehicle,
     EquivalentCandidates,
@@ -119,6 +120,9 @@ class ToolContext:
     # (ambiguous/not_found); the vehicle_identification question re-runs it to
     # show the rep the candidate list (UIR-05).
     failed_vehicle_search: dict[str, Any] | None = None
+    # (kind, target scenario) of the conversation's open rep questions, so the
+    # same question is never sent twice.
+    open_questions: list[tuple[str, str | None]] = field(default_factory=list)
 
 
 @dataclass(frozen=True, slots=True)
@@ -153,6 +157,12 @@ def _handle_update_profile(args: dict[str, Any], ctx: ToolContext) -> ToolResult
         if field_name in args and args[field_name] is not None:
             patch[field_name] = str(args[field_name])
             updated.append(field_name)
+    if "occupation" in patch:
+        # "מנהלת מוצר" is the table's "מנהל/ת מוצר": store the table's name, or
+        # the consistency check (BR-13) reports it as not in the table.
+        table_name = match_occupation_name(patch["occupation"], ctx.app_data.occupations)
+        if table_name is not None:
+            patch["occupation"] = table_name
 
     for field_name in _PROFILE_NUMERIC_FIELDS:
         if field_name not in args or args[field_name] is None:
@@ -432,6 +442,21 @@ def _handle_list_catalogue(args: dict[str, Any], ctx: ToolContext) -> ToolResult
 # ---------------------------------------------------------------------------
 
 
+def _remember_alternative(ctx: ToolContext, choice: str) -> None:
+    """A check that cannot answer yet (a group/occupation conflict, an unknown
+    children count) keeps the asked-about choice in the comparison, so it is
+    computed once the missing piece arrives - from the employee or the rep -
+    without the employee having to name it again."""
+    known = choice == "waiver" or any(car.id == choice for car in ctx.app_data.catalogue)
+    if not known or any(a.choice == choice for a in ctx.state.alternatives):
+        return
+    ctx.state = ConversationState(
+        profile=ctx.state.profile,
+        current=ctx.state.current,
+        alternatives=[*ctx.state.alternatives, AlternativeChoice(choice=choice)],
+    )
+
+
 def _handle_check_eligibility(args: dict[str, Any], ctx: ToolContext) -> ToolResult:
     choice = str(args.get("choice", ""))
     profile = ctx.state.profile
@@ -443,6 +468,7 @@ def _handle_check_eligibility(args: dict[str, Any], ctx: ToolContext) -> ToolRes
     )
     if consistency in (ProfileConsistency.MISMATCH, ProfileConsistency.NOT_IN_TABLE):
         ctx.blocked_evidence["profile_consistency"] = True
+        _remember_alternative(ctx, choice)
         return ToolResult(
             llm_view={
                 "choice": choice,
@@ -471,6 +497,7 @@ def _handle_check_eligibility(args: dict[str, Any], ctx: ToolContext) -> ToolRes
         return _reject({"error": "UNKNOWN_CATALOGUE_CAR", "message": f"רכב {choice} אינו בקטלוג"})
     if car.is_family_car:
         if profile.children_up_to_max_age is None:
+            _remember_alternative(ctx, choice)
             return _reject(
                 {"error": "MISSING_CHILDREN_COUNT", "message": "מספר הילדים עדיין לא ידוע"}
             )
@@ -493,7 +520,13 @@ def _handle_check_eligibility(args: dict[str, Any], ctx: ToolContext) -> ToolRes
 
 def _handle_compare(args: dict[str, Any], ctx: ToolContext) -> ToolResult:
     choices = args.get("choices") or []
-    alternatives = [AlternativeChoice(choice=str(c)) for c in choices]
+    # A participation the rep answered for a car stays with that car when the
+    # model re-compares it; the model cannot set an override itself.
+    overrides = {a.choice: a.participation_override for a in ctx.state.alternatives}
+    alternatives = [
+        AlternativeChoice(choice=str(c), participation_override=overrides.get(str(c)))
+        for c in choices
+    ]
     candidate_state = ConversationState(
         profile=ctx.state.profile, current=ctx.state.current, alternatives=alternatives
     )
@@ -572,6 +605,17 @@ def _vehicle_question_context(ctx: ToolContext) -> dict[str, Any]:
     }
 
 
+def _already_asked(ctx: ToolContext, kind: str, scenario: object) -> bool:
+    """An identifying question is one per conversation; a participation
+    question is one per scenario (two disputed cars are two questions)."""
+    asked = ctx.open_questions + [
+        (q.kind, (q.target or {}).get("scenario")) for q in ctx.pending_rep_questions
+    ]
+    if kind in _IDENTIFYING_KINDS:
+        return any(open_kind == kind for open_kind, _ in asked)
+    return (kind, scenario) in asked
+
+
 def _handle_ask_representative(args: dict[str, Any], ctx: ToolContext) -> ToolResult:
     kind = str(args.get("kind", ""))
     target = args.get("target")
@@ -646,6 +690,14 @@ def _handle_ask_representative(args: dict[str, Any], ctx: ToolContext) -> ToolRe
 
     else:
         return _reject({"error": "UNKNOWN_KIND", "message": f"סוג שאלה לא מוכר: {kind}"})
+
+    if _already_asked(ctx, kind, target.get("scenario")):
+        return _reject(
+            {
+                "error": "ALREADY_ASKED",
+                "message": "השאלה הזו כבר נשלחה לנציג/ה וממתינה לתשובה - אין לשלוח אותה שוב",
+            }
+        )
 
     if kind in _IDENTIFYING_KINDS and not ctx.rep_contact:
         return _reject(

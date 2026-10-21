@@ -18,7 +18,7 @@ from time import monotonic
 from sqlalchemy.orm import Session
 
 from app.agent.amount_format import format_shekel_amounts
-from app.agent.guard import check_output_text, extract_numbers
+from app.agent.guard import check_output_text, extract_numbers, rules_grounded_numbers
 from app.agent.llm_factory import get_llm_provider
 from app.agent.llm_port import LLMError, LLMMessage, LLMPort, LLMResponse, ToolCall
 from app.agent.prompts import SYSTEM_PROMPT_HE
@@ -32,7 +32,7 @@ from app.agent.tools import (
 from app.api.state_schemas import ConversationState
 from app.app_data import AppData
 from app.persistence.orm import Message
-from app.persistence.repositories import MessageRepository
+from app.persistence.repositories import MessageRepository, RepQuestionRepository
 from app.settings import settings
 
 logger = logging.getLogger(__name__)
@@ -56,6 +56,11 @@ LLM_UNAVAILABLE_TEXT = (
 # AGENT-12: the turn used up settings.agent_turn_budget_seconds.
 TURN_BUDGET_FALLBACK_TEXT = (
     "זה לוקח לי יותר זמן מהרגיל. מה שכבר עודכן נשמר ומופיע במסך - אפשר לשלוח את השאלה שוב."
+)
+# Q2: the employee number arrived and the question it was holding back was sent.
+REP_CONTACT_SENT_TEXT = (
+    "תודה, מספר העובד/ת נשמר ושלחתי את השאלה לנציג/ה. "
+    "בינתיים הנה המצב הנוכחי שלך, וההשוואה תתעדכן כאן כשתגיע תשובה."
 )
 
 
@@ -117,6 +122,97 @@ def _grounded_numbers(rows: list[Message]) -> set[Decimal]:
     return extract_numbers("\n".join(fragments))
 
 
+def _tool_context(
+    conversation_id: uuid.UUID,
+    history_rows: list[Message],
+    *,
+    db: Session,
+    app_data: AppData,
+    conversation_state: ConversationState,
+    rep_contact: dict[str, object] | None,
+) -> ToolContext:
+    ctx = ToolContext(
+        app_data=app_data,
+        state=conversation_state,
+        employee_text=_employee_text(history_rows),
+        rep_contact=rep_contact,
+        open_questions=[
+            (q.kind, (q.target or {}).get("scenario"))
+            for q in RepQuestionRepository(db).list_open(conversation_id)
+        ],
+    )
+    failed_search = failed_vehicle_search_from_history([(r.role, r.content) for r in history_rows])
+    if failed_search is not None:
+        ctx.blocked_evidence["vehicle_identification"] = True
+        ctx.failed_vehicle_search = failed_search
+    return ctx
+
+
+def _question_held_for_rep_contact(history_rows: list[Message]) -> dict[str, object] | None:
+    """The arguments of the latest ``ask_representative`` call the tool
+    refused with ``MISSING_REP_CONTACT``, if any."""
+    calls: dict[str, dict[str, object]] = {}
+    held: dict[str, object] | None = None
+    for row in history_rows:
+        content = row.content
+        if content.get("tool") != "ask_representative":
+            continue
+        if row.role == "assistant" and isinstance(content.get("args"), dict):
+            calls[str(content.get("callId"))] = content["args"]
+        elif row.role == "tool":
+            result = content.get("result")
+            if isinstance(result, dict) and result.get("error") == "MISSING_REP_CONTACT":
+                held = calls.get(str(content.get("callId")))
+    return held
+
+
+def send_question_held_for_rep_contact(
+    conversation_id: uuid.UUID,
+    *,
+    db: Session,
+    app_data: AppData,
+    conversation_state: ConversationState,
+    rep_contact: dict[str, object] | None,
+) -> list[dict[str, object]]:
+    """Q2: an identifying question waits for the employee number. Once it is
+    stored, the waiting question is sent at once instead of the employee
+    asking again in the chat. No LLM call: the same ``ask_representative``
+    tool re-checks it deterministically - it is sent only if it is still
+    blocked and not already open - and a fixed message tells the employee.
+    Returns the rep-question specs to create, like :func:`run_turn`; the
+    caller holds the turn lease."""
+    messages_repo = MessageRepository(db)
+    history_rows = messages_repo.list_for_conversation(conversation_id)
+    held_args = _question_held_for_rep_contact(history_rows)
+    if held_args is None:
+        return []
+
+    ctx = _tool_context(
+        conversation_id,
+        history_rows,
+        db=db,
+        app_data=app_data,
+        conversation_state=conversation_state,
+        rep_contact=rep_contact,
+    )
+    result = execute_tool("ask_representative", dict(held_args), ctx)
+    outcome = result.llm_view.get("status") or result.llm_view.get("error") or "-"
+    logger.info("rep_contact_resend conversation=%s outcome=%s", conversation_id, outcome)
+    if result.llm_view.get("status") != "created":
+        return []
+
+    call_id = f"rep-contact-{uuid.uuid4().hex[:12]}"
+    call_record = {"tool": "ask_representative", "args": held_args, "callId": call_id}
+    messages_repo.append(conversation_id, role="assistant", content=call_record)
+    result_record = {"tool": "ask_representative", "callId": call_id, "result": result.llm_view}
+    messages_repo.append(conversation_id, role="tool", content=result_record)
+    messages_repo.append(conversation_id, role="assistant", content={"text": REP_CONTACT_SENT_TEXT})
+    return [
+        {"kind": q.kind, "target": q.target, "context": q.context, "question_text": q.question_text}
+        for q in ctx.pending_rep_questions
+    ]
+
+
 def run_turn(
     conversation_id: uuid.UUID,
     employee_text_raw: str,
@@ -138,18 +234,14 @@ def run_turn(
 
     history_rows = messages_repo.list_for_conversation(conversation_id)
     llm_messages = _rows_to_llm_messages(history_rows)
-    employee_text = _employee_text(history_rows)
-
-    ctx = ToolContext(
+    ctx = _tool_context(
+        conversation_id,
+        history_rows,
+        db=db,
         app_data=app_data,
-        state=conversation_state,
-        employee_text=employee_text,
+        conversation_state=conversation_state,
         rep_contact=rep_contact,
     )
-    failed_search = failed_vehicle_search_from_history([(r.role, r.content) for r in history_rows])
-    if failed_search is not None:
-        ctx.blocked_evidence["vehicle_identification"] = True
-        ctx.failed_vehicle_search = failed_search
 
     started = monotonic()
     llm_calls = 0
@@ -185,7 +277,9 @@ def run_turn(
             if not candidate_text.strip():
                 final_text, outcome = LLM_UNAVAILABLE_TEXT, "empty_reply"
                 break
-            grounded = _grounded_numbers_from_messages(llm_messages)
+            grounded = _grounded_numbers_from_messages(llm_messages) | rules_grounded_numbers(
+                app_data.rules
+            )
             violations = check_output_text(candidate_text, grounded)
             if not violations:
                 final_text, outcome = candidate_text, "reply"

@@ -32,6 +32,32 @@ class Occupation:
     maintenance_amount: int | None
 
 
+def occupation_name_forms(table_name: str) -> set[str]:
+    """The table writes both genders in one name ("מנהל/ת מוצר",
+    "אנליסט/ית נתונים"). People write one form: the part before the slash
+    alone, or with the part after it appended ("מנהל מוצר", "מנהלת מוצר")."""
+    forms = {""}
+    for word in table_name.split():
+        stem, slash, suffix = word.partition("/")
+        options = {stem, stem + suffix} if slash else {word}
+        forms = {f"{form} {option}".strip() for form in forms for option in options}
+    return forms
+
+
+def match_occupation_name(text: str, occupations: list[Occupation]) -> str | None:
+    """The table's own name for ``text`` when ``text`` is that name or one of
+    its gender forms (whitespace-insensitive), else None. Exact forms only:
+    anything else stays unknown, and the employee is asked (BR-13)."""
+    wanted = " ".join(text.split())
+    matches = {
+        occupation.name
+        for occupation in occupations
+        if wanted == " ".join(occupation.name.split())
+        or wanted in occupation_name_forms(occupation.name)
+    }
+    return matches.pop() if len(matches) == 1 else None
+
+
 def _parse_yes_no(value: object, *, line_number: int, column: str) -> bool:
     text = str(value).strip()
     if text == "כן":

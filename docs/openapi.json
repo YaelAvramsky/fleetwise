@@ -235,7 +235,7 @@
           "conversations"
         ],
         "summary": "Set Rep Contact",
-        "description": "Q2: write-only for the employee - never echoed back by this endpoint\nor included in ``GET .../{id}`` (SEC-08).",
+        "description": "Q2: write-only for the employee - never echoed back by this endpoint\nor included in ``GET .../{id}`` (SEC-08). If an identifying question was\nwaiting for this number, it is sent now (see\n``send_question_held_for_rep_contact``), so the employee does not have to\nask again in the chat.",
         "operationId": "set_rep_contact_api_conversations__conversation_id__rep_contact_put",
         "parameters": [
           {

@@ -5,7 +5,13 @@ from __future__ import annotations
 
 from decimal import Decimal
 
-from app.agent.guard import check_numeric_grounding, check_output_text, extract_numbers
+from app.agent.guard import (
+    check_numeric_grounding,
+    check_output_text,
+    extract_numbers,
+    rules_grounded_numbers,
+)
+from app.config.rules_schema import RulesConfig
 
 
 def test_extract_numbers_normalises_commas_sign_and_duplicates() -> None:
@@ -30,6 +36,42 @@ def test_fabricated_amount_replacing_a_real_one_is_flagged() -> None:
     # The grounded fact is 11,032 - the text claims a different, invented number.
     violations = check_output_text("היום נטו 11,100 ₪", grounded_numbers={Decimal("11032")})
     assert any("11100" in v for v in violations)
+
+
+def test_numbered_list_markers_are_not_amounts() -> None:
+    # A live Gemini reply that the guard used to reject as five invented numbers.
+    text = (
+        "כדי לחשב אשמח לקבל:\n\n"
+        "1. **עיסוק / תפקיד**\n"
+        "2. **שכר בסיס**\n"
+        "  3) אחוז הפרשה לפנסיה\n"
+        "10. מספר נקודות זיכוי"
+    )
+    assert check_output_text(text, grounded_numbers=set()) == []
+
+
+def test_an_amount_inside_a_numbered_list_item_is_still_checked() -> None:
+    text = "1. היום נטו 11,100 ₪\n2. הפרש +661 ₪"
+    violations = check_output_text(text, grounded_numbers={Decimal("11032"), Decimal("661")})
+    assert violations == ["ungrounded_number:11100"]
+
+
+def test_a_number_mid_line_or_without_a_following_space_is_not_a_list_marker() -> None:
+    violations = check_output_text("ההפרש הוא 12.\n50.5% מהפער", grounded_numbers=set())
+    assert sorted(violations) == ["ungrounded_number:12", "ungrounded_number:50.5"]
+
+
+def test_only_the_configured_child_age_limit_is_grounded_by_the_rules(
+    rules_config: RulesConfig,
+) -> None:
+    age = rules_config.familyTrack.childMaxAge
+    grounded = rules_grounded_numbers(rules_config)
+
+    assert grounded == {Decimal(age)}
+    assert check_output_text(f"כמה ילדים עד גיל {age} יש לך?", grounded) == []
+    assert check_output_text(f"כמה ילדים עד גיל {age + 1} יש לך?", grounded) == [
+        f"ungrounded_number:{age + 1}"
+    ]
 
 
 def test_verdict_phrase_is_always_flagged_even_with_grounded_numbers() -> None:

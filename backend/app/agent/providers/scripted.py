@@ -18,6 +18,7 @@ from decimal import Decimal, InvalidOperation
 from app.agent.llm_port import LLMMessage, LLMResponse, ToolCall, ToolSpec
 from app.app_data import AppData
 from app.data.catalogue import CatalogueCar
+from app.data.occupations import occupation_name_forms
 
 _ESTIMATE_TRIGGERS = (
     "תעריכי",
@@ -123,7 +124,8 @@ def _extract_profile_fields(text: str) -> dict[str, object]:
 
 def _match_occupation(text: str, app_data: AppData) -> str | None:
     for occupation in sorted(app_data.occupations, key=lambda o: -len(o.name)):
-        if occupation.name in text:
+        forms = {occupation.name} | occupation_name_forms(occupation.name)
+        if any(form in text for form in forms):
             return occupation.name
     return None
 
@@ -449,8 +451,10 @@ class ScriptedProvider:
         if rep_result.get("error") == "MISSING_REP_CONTACT":
             return (
                 "כדי שהנציג יוכל לבדוק, צריך את מספר העובד שלך. "
-                "אפשר למלא אותו בשדה שנפתח במסך, ואז לבקש ממני שוב."
+                "אפשר למלא אותו בשדה שנפתח במסך, ומיד אחרי השמירה אשלח את השאלה לנציג."
             )
+        if rep_result.get("error") == "ALREADY_ASKED":
+            return "השאלה כבר נשלחה לנציג וממתינה לתשובה. ההשוואה תתעדכן כאן כשתגיע תשובה."
         if rep_result.get("status") == "created":
             if rep_result.get("blocking"):
                 return (

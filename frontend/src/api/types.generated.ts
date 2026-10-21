@@ -106,7 +106,10 @@ export interface paths {
         /**
          * Set Rep Contact
          * @description Q2: write-only for the employee - never echoed back by this endpoint
-         *     or included in ``GET .../{id}`` (SEC-08).
+         *     or included in ``GET .../{id}`` (SEC-08). If an identifying question was
+         *     waiting for this number, it is sent now (see
+         *     ``send_question_held_for_rep_contact``), so the employee does not have to
+         *     ask again in the chat.
          */
         put: operations["set_rep_contact_api_conversations__conversation_id__rep_contact_put"];
         post?: never;
