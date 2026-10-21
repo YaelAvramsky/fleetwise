@@ -102,7 +102,7 @@ tab shows the rep's answer in the chat, the recomputed ATTO 3 net (11,643 ₪, +
 ## Verifying (the gate command)
 
 ```powershell
-powershell -NoProfile -File scripts\check.ps1 -Phase 8
+powershell -NoProfile -File scripts\check.ps1 -Phase 9
 ```
 
 `check.ps1 -Phase N` runs every check introduced at phase ≤ N, in order, and stops at the first failure. It is the single command that must exit 0 before a phase is considered complete (see `PLAN.md` §14). From `-Phase 4` on, it starts `docker compose up -d db` itself and waits for it to report healthy before running the test suite, so you do not need to start it by hand first (it is still fine to leave it running from the Setup step above).
@@ -161,6 +161,58 @@ npx --prefix frontend playwright show-report frontend\playwright-report
 ```
 
 A failing test keeps a trace and a screenshot under `frontend\test-results\` (git-ignored).
+
+Phase 9 (hardening) adds no new gate step; its tests run inside the existing pytest and Playwright
+steps:
+- **Accessibility and layout (NFR-01):** `frontend/e2e/accessibility.spec.ts` runs
+  `@axe-core/playwright` (WCAG 2.1 A/AA) on both screens, empty and populated, at 375 px and
+  1440 px, plus the dark theme at 1440 px. Any serious or critical violation fails, and so does a
+  page that scrolls sideways.
+- **Logs (SEC-04):** `tests/api/test_log_redaction.py` captures the whole golden flow and finds no
+  salary, net, car, occupation or message text, while the `agent_turn` events are present;
+  `tests/unit/test_logging_config.py` covers the redacting filter (exception messages withheld,
+  frames and IDs kept).
+- **Limits, CORS and errors (SEC-05):** `tests/api/test_api_hardening.py`: input bounds, the 413
+  body cap, CORS for allowed and refused origins and headers, the rep token, and a Hebrew envelope
+  for 404/405/413/503.
+- **LLM faults (SEC-06):** `tests/api/test_llm_fault_handling.py` injects faults into the scripted
+  provider: a timeout, an outage mid-turn (the screen still computes without the LLM), an unknown
+  tool, malformed arguments, an out-of-range salary, a provider crash (Hebrew 500, nothing stored,
+  conversation unlocked), the time budget, the step cap, an empty reply, and a follow-up that
+  fails until the template.
+- **Startup diagnostics:** `tests/unit/test_startup_diagnostics.py`.
+- **Phase 8 UX findings:** formatted profile numbers (`ProfileCard.test.tsx`), thousands
+  separators in the advisor's chat (`test_messages_api.py`, `test_amount_format.py`), and car
+  names instead of `CAR-xx` on the rep screen (`RepDashboardPage.test.tsx`,
+  `test_rep_resume_flow.py`, `rep-escalation.spec.ts`).
+
+### Measuring turn latency (AGENT-12)
+
+`backend/tests/perf/latency.py` runs the six reference conversations through the real app and
+whatever LLM provider `.env` selects, and prints p50/p95/max per turn as JSON, with the
+reply-only figures separate from fallbacks (a quota error is a fast failure, not a fast answer).
+Run it from the repo root so `.env` is read; it uses its own `fleetwise_latency` database:
+
+```powershell
+$env:PYTHONPATH = "backend"
+.\backend\.venv\Scripts\python.exe -m tests.perf.latency --pause-seconds 8
+.\backend\.venv\Scripts\python.exe -m tests.perf.latency --provider scripted
+```
+
+With a live provider the fictional sample employees' messages are sent to that vendor (SEC-08).
+On this machine a live run also needs `SSL_CERT_FILE` (Troubleshooting below).
+
+### Logs and startup diagnostics
+
+The app's own log lines go to stderr and carry IDs, counts and event types only (`LOG_LEVEL`,
+default `INFO`): `startup_ready` (what loaded and how long it took), `startup_warning` (one
+actionable line per problem: database unreachable, schema not migrated, the development rep
+token), `agent_turn` (outcome, LLM calls, tool names, guard-violation kinds, duration),
+`agent_llm_error`, `agent_tool_rejected`, `continuation_attempt`, `unhandled_error` and
+`database_unavailable`. A redacting filter on every handler, uvicorn's included, removes ID-like
+numbers, phones and emails, and prints a traceback's frames without the exception's message.
+Settings that cannot work stop startup with a message naming the env var: an empty
+`REP_ACCESS_TOKEN`, `*` in `CORS_ORIGINS`, or timings that do not fit the turn lease.
 
 ## Configuration
 
