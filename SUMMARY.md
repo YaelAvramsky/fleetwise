@@ -13,7 +13,7 @@
 - **מסך עובד** (מימין לשמאל): צ׳אט, כרטיס נתונים לעריכה, בחירת המצב היום והחלופות, וטבלת השוואה. לכל חלופה מוצגים הרכב או הוויתור, הזכאות והסיבה, העלות מול התקציב, ההשתתפות ומקורה, שווי השימוש, החזר החשמל או האחזקה, נטו משוער, ההפרש מול היום והסבר בשתי שורות. הדפדפן לא מחשב שום מספר.
 - **מסך נציג** (`/rep`): שאלות פתוחות, ולכל שאלה רק המידע שהיא צריכה, בלי נתוני שכר. התשובה מוקלדת לפי סוג השאלה. השיחה של העובד/ת ממשיכה מאותה נקודה עם הודעת המשך אחת בדיוק, גם אחרי רענון וגם כשכמה לשוניות פתוחות.
 - **שמירת מצב** ב-PostgreSQL: שיחות, שאלות ותשובות נציג. רענון בכל אחד מהמסכים משחזר את המצב.
-- **ספקי מודל שפה**: `scripted` (לא מקוון, ברירת המחדל וכל הבדיקות), ו-Anthropic, Gemini, OpenRouter או Groq. ההחלפה נעשית במשתני סביבה בלבד. הגדרה שגויה עוצרת את העלייה, ואין נפילה שקטה לספק אחר.
+- **ספקי מודל שפה**: `scripted` (לא מקוון, ברירת המחדל וכל הבדיקות), ו-Anthropic, Gemini, OpenRouter, Groq או כל שירות אחר עם ממשק תואם OpenAI. ההחלפה נעשית במשתני סביבה בלבד. הגדרה שגויה עוצרת את העלייה, ואין נפילה שקטה לספק אחר.
 - **הקשחה**: לוגים בלי נתוני שכר, מגבלות קלט, CORS מצומצם, הודעות שגיאה בעברית, טיפול בנפילות של מודל השפה, ובדיקות נגישות (axe) ב-375 וב-1440 פיקסלים.
 
 ### זרימת הנתונים למודל השפה ותנאי פרטיות לפיילוט (SEC-08)
@@ -27,7 +27,7 @@
 ### מגבלות
 
 - **ה-`scripted` הוא כלי הדגמה ובדיקה**: הוא מבין ניסוחים קבועים בלבד (ב-README יש ניסוחים שנבדקו). הבנה של טקסט חופשי דורשת ספק חי.
-- **ספקים חיים נבדקו חלקית**: Gemini נבדק בקריאות אמיתיות. קריאות הכלים, הטיפול בשגיאת מכסה (429) והחתימות של Gemini 3 עבדו, אבל השיחה החיה לא הגיעה למספרי E-001: המודל חיפש את הרכב במאגר במקום בקטלוג, ומכסת החינם נגמרה. OpenRouter ו-Groq נבדקו רק מול HTTP מדומה. Anthropic לא נקרא בפועל.
+- **ספקים חיים נבדקו חלקית**: Gemini נבדק בקריאות אמיתיות. קריאות הכלים, הטיפול בשגיאת מכסה (429) והחתימות של Gemini 3 עבדו, אבל השיחה החיה לא הגיעה למספרי E-001: המודל חיפש את הרכב במאגר במקום בקטלוג, ומכסת החינם נגמרה. OpenRouter ו-Groq נבדקו רק מול HTTP מדומה. Anthropic לא נקרא ישירות. דרך שירות תואם OpenAI (`openai_compatible`, מודל `claude-sonnet-5-5`) שלושה תורות בשיחה ידנית הושלמו עם קריאות כלים אמיתיות ובלי הפרות guard. בתור הרביעי קריאה אחת עברה את מגבלת 20 השניות. מול שירות איטי יש להעלות את `LLM_TIMEOUT_SECONDS` ואת `TURN_LEASE_SECONDS` יחד.
 - **זמן תגובה לא נמדד בתנאים תקינים**: המדידה היחידה (Gemini, מכסת חינם) הייתה בעיקר שגיאות מכסה. צריך מדידה חוזרת עם חשבון בתשלום.
 - **בדיקות הדפדפן**: Chromium בלבד, עם הספק הלא-מקוון בלבד. axe מוצא רק הפרות שניתנות לזיהוי אוטומטי, ולא נעשתה בדיקה עם קורא מסך.
 - **הרשאת נציג**: קוד משותף אחד, בלי זהות לכל נציג/ה ובלי תיעוד מי ענה. אין אפשרות לבטל שאלה או לענות "אין מידע" מלבד תשובה חופשית.
@@ -61,7 +61,7 @@
 - **Employee screen** (RTL): chat, an editable profile, current-situation and alternative pickers, and the comparison table. Each alternative shows the car or waiver, eligibility and reason, cost vs. budget, participation and its source, value of use, the electric bonus or maintenance, estimated net, the diff vs. today and a two-line explanation. The browser computes no number.
 - **Representative screen** (`/rep`): open questions, each showing only what it needs and no salary data, and a typed answer per question kind. The employee's conversation resumes from the same point with exactly one follow-up, after a refresh and with several tabs open.
 - **Persistence** in PostgreSQL: conversations, questions and answers. A refresh on either screen restores the state.
-- **LLM providers**: `scripted` (offline, the default and every test), plus Anthropic, Gemini, OpenRouter or Groq, switched by environment variables only. A misconfiguration stops startup; there is no silent fallback.
+- **LLM providers**: `scripted` (offline, the default and every test), plus Anthropic, Gemini, OpenRouter, Groq or any other OpenAI-compatible endpoint, switched by environment variables only. A misconfiguration stops startup; there is no silent fallback.
 - **Hardening**: logs without salary data, input limits, a narrow CORS policy, Hebrew error messages, LLM fault handling, and axe accessibility checks at 375 px and 1440 px.
 
 ### LLM data flow and pilot privacy prerequisites (SEC-08)
@@ -75,7 +75,7 @@
 ### Limitations
 
 - **`scripted` is a demo and test tool**: it understands fixed phrasings only (tested phrasings are in the README). Free-text understanding needs a live provider.
-- **Live providers are partly verified**: Gemini was called for real. Tool calls, quota (429) handling and Gemini 3 thought signatures worked, but the live conversation did not reach the E-001 numbers: the model searched the CSV instead of the catalogue, and the free-tier quota ran out. OpenRouter and Groq are tested against mocked HTTP only. Anthropic was never called live.
+- **Live providers are partly verified**: Gemini was called for real. Tool calls, quota (429) handling and Gemini 3 thought signatures worked, but the live conversation did not reach the E-001 numbers: the model searched the CSV instead of the catalogue, and the free-tier quota ran out. OpenRouter and Groq are tested against mocked HTTP only. Anthropic was never called directly. Through an OpenAI-compatible endpoint (`openai_compatible`, model `claude-sonnet-5-5`), three turns of a manual conversation completed with real tool calls and no guard violations; on the fourth, one call exceeded the 20-second limit. Behind a slow endpoint, raise `LLM_TIMEOUT_SECONDS` and `TURN_LEASE_SECONDS` together.
 - **Latency was not measured under healthy conditions**: the only live measurement (Gemini free tier) was mostly quota errors. It needs a re-run on a paid account.
 - **Browser tests**: Chromium only, with the offline provider only. axe finds only automatically detectable violations, and no screen-reader test was done.
 - **Representative access** is one shared code: no per-rep identity and no record of who answered. A question cannot be cancelled or answered "no information" except by a free-text reply.

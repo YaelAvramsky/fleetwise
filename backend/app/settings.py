@@ -43,6 +43,9 @@ class Settings(BaseSettings):
     gemini_api_key: SecretStr | None = None
     openrouter_api_key: SecretStr | None = None
     groq_api_key: SecretStr | None = None
+    # LLM_PROVIDER=openai_compatible: any other Chat Completions endpoint with tool calling.
+    openai_compatible_base_url: str | None = None
+    openai_compatible_api_key: SecretStr | None = None
 
     # Data file paths (defaults point at the supplied filenames at the repo root)
     rules_config_path: str = str(_REPO_ROOT / "config" / "rules.json")

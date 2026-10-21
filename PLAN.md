@@ -749,6 +749,7 @@ See §13. Starts only after Phases 1–10 pass and you approve.
   | Gemini | `LLM_PROVIDER=gemini`, `LLM_MODEL` (e.g. `gemini-2.5-flash`), `GEMINI_API_KEY` |
   | OpenRouter | `LLM_PROVIDER=openrouter`, `LLM_MODEL` (a tool-capable model id), `OPENROUTER_API_KEY` |
   | Groq | `LLM_PROVIDER=groq`, `LLM_MODEL` (e.g. `openai/gpt-oss-120b`), `GROQ_API_KEY` |
+  | Any other OpenAI-compatible endpoint *(added after Phase 10 at your request)* | `LLM_PROVIDER=openai_compatible`, `OPENAI_COMPATIBLE_BASE_URL` (`https`, or `http` for localhost only), `LLM_MODEL`, `OPENAI_COMPATIBLE_API_KEY` |
 
   Exceptions: the model must support tool calling; Hebrew quality and tool-following vary by model (numbers and verdicts stay guarded by the engine and SEC-07); Gemini thinking models count reasoning tokens toward `LLM_MAX_TOKENS` (default 1024); a vendor that is not OpenAI-compatible still needs a new adapter.
 - **Requirements (traceability).**
