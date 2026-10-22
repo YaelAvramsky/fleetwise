@@ -107,3 +107,21 @@ def test_wrong_column_count_fails_fast(tmp_path: Path) -> None:
 def test_missing_file_fails_fast(tmp_path: Path) -> None:
     with pytest.raises(VouCsvLoadError):
         load_vou_csv(tmp_path / "does-not-exist.csv")
+
+
+def test_search_ignores_case_and_extra_spaces(vou_index: VouCsvIndex) -> None:
+    exact = vou_index.search(commercial_name="MAZDA 3", reg_year="2025")
+    assert vou_index.search(commercial_name="  mazda   3 ", reg_year="2025") == exact
+
+
+def test_duplicate_key_fails_fast(tmp_path: Path) -> None:
+    path = tmp_path / "vou.csv"
+    header = ",".join(["col"] * 19)
+    row = ",".join(
+        ["2026", "2025", "1", "00588", "x", "00446", "BP", "x", "MAZDA 3", "x", "0"]
+        + ["x"] * 5
+        + ["179900", "179900", "4570"]
+    )
+    path.write_text(f"{header}\n{row}\n{row}\n", encoding="cp1255")
+    with pytest.raises(VouCsvLoadError, match="Duplicate"):
+        load_vou_csv(path)

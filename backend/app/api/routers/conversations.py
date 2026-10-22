@@ -33,6 +33,7 @@ from app.api.schemas import (
     TodayResponse,
 )
 from app.api.state_schemas import (
+    AlternativeChoice,
     ConversationState,
     ProfileState,
     carry_current_sources,
@@ -101,20 +102,15 @@ def _rep_contact_required(conversation: Conversation, message_rows: list[Message
     )
 
 
-def _build_response(
-    conversation: Conversation,
-    app_data: AppData,
-    rep_questions: RepQuestionRepository,
-    messages: MessageRepository | None = None,
-) -> ConversationResponse:
-    state = _parse_state(conversation.state)
-    open_questions = [
-        q
-        for q in rep_questions.list()
-        if q.conversation_id == conversation.id and q.status == "open"
-    ]
+def compute_with_open_questions(
+    state: ConversationState, app_data: AppData, open_questions: list[RepQuestion]
+) -> ComputeResult:
+    """BR-11/BR-13: the comparison as the employee may see it - an alternative
+    with an open blocking question, or every verdict while a group conflict
+    is with the rep, is withheld. The screen and the post-answer follow-up
+    both go through here, so neither can show a net the other withholds."""
     blocking = [q for q in open_questions if q.kind != "free_text"]
-    result: ComputeResult = compute(
+    return compute(
         state,
         app_data,
         pending_choices=frozenset(
@@ -124,6 +120,17 @@ def _build_response(
         ),
         profile_escalated=any(q.kind == "profile_consistency" for q in blocking),
     )
+
+
+def _build_response(
+    conversation: Conversation,
+    app_data: AppData,
+    rep_questions: RepQuestionRepository,
+    messages: MessageRepository | None = None,
+) -> ConversationResponse:
+    state = _parse_state(conversation.state)
+    open_questions = rep_questions.list_open(conversation.id)
+    result = compute_with_open_questions(state, app_data, open_questions)
     message_rows = messages.list_for_conversation(conversation.id) if messages is not None else []
 
     today = None
@@ -255,6 +262,13 @@ def patch_profile(
 
     current_state = _parse_state(conversation.state)
     new_state = _merge_profile_patch(current_state, patch)
+    group = new_state.profile.group
+    if group is not None and group not in app_data.rules.groupOrder:
+        raise unprocessable(
+            "UNKNOWN_GROUP",
+            f"קבוצה לא מוכרת: {group}",
+            allowed=list(app_data.rules.groupOrder),
+        )
     # Validates the candidate state against the engine before it is ever
     # saved (ApiError propagates as a 422/404 without touching the DB row).
     compute(new_state, app_data)
@@ -290,10 +304,17 @@ def compare_alternatives(
         ) from exc
 
     current_state = _parse_state(conversation.state)
+    # UIR-02: a participation override exists only as a stored rep answer, so
+    # it follows its choice from the saved state; a client-sent value is
+    # ignored (it would otherwise be shown as the rep's).
+    overrides = {a.choice: a.participation_override for a in current_state.alternatives}
     new_state = ConversationState(
         profile=current_state.profile,
         current=current_state.current,
-        alternatives=body.alternatives,
+        alternatives=[
+            AlternativeChoice(choice=a.choice, participation_override=overrides.get(a.choice))
+            for a in body.alternatives
+        ],
     )
     # BR-16: an unknown CAR-id raises ApiError(422) here, before any save.
     compute(new_state, app_data)

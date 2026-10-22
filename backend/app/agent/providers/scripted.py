@@ -17,7 +17,7 @@ from decimal import Decimal, InvalidOperation
 
 from app.agent.llm_port import LLMMessage, LLMResponse, ToolCall, ToolSpec
 from app.app_data import AppData
-from app.data.catalogue import CatalogueCar
+from app.data.catalogue import CatalogueCar, cars_named_in
 from app.data.occupations import occupation_name_forms
 
 _ESTIMATE_TRIGGERS = (
@@ -54,12 +54,22 @@ _MISSING_FIELD_QUESTIONS: dict[str, str] = {
     "pension_rate_percent": "כמה אחוז פנסיה מופרש מהשכר שלך?",
     "study_fund_rate_percent": "כמה אחוז קרן השתלמות מופרש מהשכר שלך? אם אין, אפשר לכתוב 0.",
     "credit_points": "כמה נקודות זיכוי יש לך?",
-    "children_up_to_max_age": "כמה ילדים עד גיל 23 יש לך?",
+    "children_up_to_max_age": "כמה ילדים עד גיל {child_max_age} יש לך?",
     "current_situation": "מה הרכב שלך היום (תוצר, דגם, שנת רישום), או שאין לך רכב / יש לך ויתור?",
     "current_participation": "כמה את/ה משתתפ/ת היום בעלות הרכב?",
 }
 
 _FAMILY_CAR_NAMES = {"CARNIVAL": "CAR-19", "SANTA FE": "CAR-20"}
+
+# A kind of car without a model name (SPEC script: "אני שוקל לעבור לרכב חשמלי").
+# It is answered with the matching catalogue list and a question - never by
+# picking a car for the employee.
+_KIND_REQUESTS: tuple[tuple[str, dict[str, object]], ...] = (
+    ("חשמלי", {"electricOnly": True}),
+    ("ברוכת ילדים", {"includeFamily": True}),
+    ("מסלול משפחתי", {"includeFamily": True}),
+    ("רכב אחר", {}),
+)
 
 _NARROWING_ATTRIBUTE_LABELS: dict[str, str] = {
     "modelDescription": "תאור הדגם",
@@ -300,6 +310,18 @@ class ScriptedProvider:
         if alt_choice and "compare" not in calls_this_turn:
             return LLMResponse(tool_call=_new_call("compare", {"choices": [alt_choice]}))
 
+        # 7b. A kind of car with no model named: find what is missing, then
+        #     (once the group is known) list the matching cars and ask.
+        pending_kind = self._pending_kind_request(messages)
+        if pending_kind is not None:
+            if "compare" not in calls_this_turn and "list_catalogue" not in calls_this_turn:
+                return LLMResponse(tool_call=_new_call("compare", {"choices": []}))
+            probe = _last_tool_result(messages, "compare") or {}
+            missing = probe.get("missingFields")
+            group_known = not (isinstance(missing, list) and "group" in missing)
+            if "list_catalogue" not in calls_this_turn and group_known:
+                return LLMResponse(tool_call=_new_call("list_catalogue", pending_kind))
+
         # 8. After update_profile/set_current_situation with no alternative
         #    mentioned yet, probe missing fields via an empty compare().
         probed_profile_or_car = calls_this_turn & {"update_profile", "set_current_situation"}
@@ -351,7 +373,7 @@ class ScriptedProvider:
         has_trigger = any(t in text for t in triggers)
 
         for name, car_id in _FAMILY_CAR_NAMES.items():
-            if name in text.upper() or ("מסלול ברוכת ילדים" in text and name == "CARNIVAL"):
+            if name in text.upper():
                 return car_id
 
         car = _match_catalogue_car(text, self._app_data)
@@ -378,13 +400,18 @@ class ScriptedProvider:
             resolution_reply = self._resolution_reply(messages)
             if resolution_reply is not None:
                 return resolution_reply
+        if latest_call == "list_catalogue":
+            return self._catalogue_reply(messages)
 
         compare_result = _last_tool_result(messages, "compare")
         if compare_result:
             missing = compare_result.get("missingFields") or []
             if isinstance(missing, list) and missing:
                 field = str(missing[0])
-                return _MISSING_FIELD_QUESTIONS.get(field, f"עוד צריך: {field}")
+                question = _MISSING_FIELD_QUESTIONS.get(field, f"עוד צריך: {field}")
+                return question.replace(
+                    "{child_max_age}", str(self._app_data.rules.familyTrack.childMaxAge)
+                )
 
             consistency = compare_result.get("profileConsistency")
             if consistency in ("mismatch", "not_in_table"):
@@ -404,6 +431,8 @@ class ScriptedProvider:
                 label = alt.get("label") or alt.get("choice")
                 if alt.get("eligible") is False:
                     parts.append(f"{label}: לא ניתן לבחור - {alt.get('reason')}")
+                elif alt.get("status") == "pending_rep":
+                    parts.append(f"{label}: ממתין לתשובת הנציג/ה")
                 elif isinstance(net := alt.get("netDisplay"), int):
                     diff = alt.get("diffDisplay")
                     explanation = alt.get("explanation") or ""
@@ -421,6 +450,70 @@ class ScriptedProvider:
             return rep_reply
 
         return "באיזו קבוצת זכאות את/ה (א-ד), ומה שכר הבסיס החודשי שלך?"
+
+    def _pending_kind_request(self, messages: list[LLMMessage]) -> dict[str, object] | None:
+        """The latest employee request for a kind of car that named no model,
+        until the matching cars have been listed after it."""
+        pending: dict[str, object] | None = None
+        for message in messages:
+            if message.role == "user":
+                text = message.content or ""
+                if cars_named_in(text, self._app_data.catalogue):
+                    pending = None
+                    continue
+                kind = next((args for word, args in _KIND_REQUESTS if word in text), None)
+                if kind is not None:
+                    pending = dict(kind)
+            elif (
+                message.role == "assistant"
+                and message.tool_call is not None
+                and message.tool_call.name == "list_catalogue"
+            ):
+                pending = None
+        return pending
+
+    def _catalogue_reply(self, messages: list[LLMMessage]) -> str:
+        """SPEC script step 3: what is still missing, plus the catalogue for the
+        employee's group and lower, and the question which car to check."""
+        listing = _last_tool_result(messages, "list_catalogue") or {}
+        cars = listing.get("cars")
+        lines: list[str] = []
+        probe = _last_tool_result(messages, "compare") or {}
+        missing = probe.get("missingFields") or []
+        if isinstance(missing, list) and missing:
+            question = _MISSING_FIELD_QUESTIONS.get(str(missing[0]), "")
+            lines.append(
+                question.replace(
+                    "{child_max_age}", str(self._app_data.rules.familyTrack.childMaxAge)
+                )
+            )
+        if not isinstance(cars, list) or not cars:
+            lines.append("לא מצאתי בקטלוג רכבים שמתאימים לבקשה ולקבוצה שלך.")
+            return "\n".join(line for line in lines if line)
+        listed_call = next(
+            (
+                m.tool_call
+                for m in reversed(messages)
+                if m.role == "assistant"
+                and m.tool_call is not None
+                and m.tool_call.name == "list_catalogue"
+            ),
+            None,
+        )
+        family_only = bool(listed_call and listed_call.arguments.get("includeFamily"))
+        if family_only:
+            lines.append("אלה הרכבים במסלול ברוכת ילדים:")
+        else:
+            lines.append("אלה הרכבים בקטלוג שמתאימים לבקשה, מהקבוצה שלך ומקבוצות נמוכות ממנה:")
+        for car in cars:
+            if isinstance(car, dict) and (car.get("isFamilyCar") or not family_only):
+                lines.append(
+                    f"- {car.get('modelName')} ({car.get('regYear')}), "
+                    f"{car.get('manufacturerName')}, קבוצה {car.get('group')}, "
+                    f"השתתפות {car.get('employeeParticipationDefault')} ₪"
+                )
+        lines.append("איזה מהם לבדוק? אפשר לבחור כמה - כתוב/כתבי את שם הדגם.")
+        return "\n".join(line for line in lines if line)
 
     @staticmethod
     def _resolution_reply(messages: list[LLMMessage]) -> str | None:

@@ -30,6 +30,7 @@ export function VehicleKeyPicker({
   const [searchText, setSearchText] = useState(statedName ?? '')
   const [searchYear, setSearchYear] = useState(statedRegYear ?? '')
   const [results, setResults] = useState<VehicleRow[] | null>(null)
+  const [resultCount, setResultCount] = useState(0)
   const [searching, setSearching] = useState(false)
   const [searchError, setSearchError] = useState<string | null>(null)
 
@@ -43,6 +44,7 @@ export function VehicleKeyPicker({
         regYear: searchYear.trim() || undefined,
       })
       setResults(response.candidates)
+      setResultCount(response.candidateCount)
     } catch {
       setSearchError(rep.answer.searchFailed)
     } finally {
@@ -135,7 +137,12 @@ export function VehicleKeyPicker({
       )}
       {results !== null &&
         (results.length > 0 ? (
-          options(results, rep.answer.search)
+          <>
+            {options(results, rep.answer.search)}
+            {resultCount > results.length && (
+              <p className="field-hint">{rep.answer.candidatesMore(results.length, resultCount)}</p>
+            )}
+          </>
         ) : (
           <p className="field-hint">{rep.answer.searchEmpty}</p>
         ))}

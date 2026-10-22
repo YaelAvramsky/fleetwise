@@ -87,7 +87,7 @@ def app_data(
     """The same startup-loaded shape every router sees (``app/main.py``),
     built once per test from the session-scoped loaders above - used by the
     agent-layer tests (no DB, no LLM) and by the continuation sweeper tests."""
-    warnings = run_startup_validation(catalogue, vou_index, rules_config)
+    warnings = run_startup_validation(catalogue, vou_index, rules_config, occupations)
     return AppData(
         rules=rules_config,
         vou_index=vou_index,

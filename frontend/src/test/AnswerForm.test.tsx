@@ -111,7 +111,12 @@ describe('AnswerForm', () => {
     it('can pick a row from a fresh CSV search', async () => {
       const search = vi
         .spyOn(api, 'searchVehicles')
-        .mockResolvedValue({ status: 'resolved', candidates: [row('00999', 5000)], distinguishingAttributes: [] })
+        .mockResolvedValue({
+          status: 'resolved',
+          candidates: [row('00999', 5000)],
+          candidateCount: 1,
+          distinguishingAttributes: [],
+        })
       const onSubmit = renderForm('vehicle_identification', { ...context, candidates: [], candidateCount: 0 })
       expect(screen.getByLabelText('דגם או יצרן')).toHaveValue('MAZDA')
       fireEvent.click(screen.getByRole('button', { name: 'חיפוש במאגר' }))
@@ -132,8 +137,10 @@ describe('AnswerForm', () => {
       expect(occupation.getAllByRole('option')).toHaveLength(OCCUPATIONS.length + 1)
     })
 
+    const tableConflict = { statedGroup: 'א', statedOccupation: 'מנהל/ת מוצר', tableGroup: 'ג' }
+
     it('requires a group and sends a null occupation when it is unchanged', async () => {
-      const onSubmit = renderForm('profile_consistency')
+      const onSubmit = renderForm('profile_consistency', tableConflict)
       submit()
       expect(screen.getByRole('alert')).toHaveTextContent('יש לבחור קבוצה')
       fireEvent.change(screen.getByLabelText('קבוצת זכאות'), { target: { value: 'ג' } })
@@ -142,6 +149,30 @@ describe('AnswerForm', () => {
         expect(onSubmit).toHaveBeenCalledWith({
           kind: 'profile_consistency',
           answer: { group: 'ג', occupation: null },
+          note: null,
+        }),
+      )
+    })
+  })
+
+  describe('profile_consistency with an occupation outside the table', () => {
+    it('requires a table occupation, since only one can settle the conflict (BR-13)', async () => {
+      const onSubmit = renderForm('profile_consistency', {
+        statedGroup: 'ג',
+        statedOccupation: 'שף/ית',
+        tableGroup: null,
+      })
+      fireEvent.change(screen.getByLabelText('קבוצת זכאות'), { target: { value: 'ג' } })
+      submit()
+      expect(screen.getByRole('alert')).toHaveTextContent('יש לבחור עיסוק מהטבלה')
+      expect(onSubmit).not.toHaveBeenCalled()
+
+      fireEvent.change(screen.getByLabelText('עיסוק'), { target: { value: 'מנהל/ת מוצר' } })
+      submit()
+      await waitFor(() =>
+        expect(onSubmit).toHaveBeenCalledWith({
+          kind: 'profile_consistency',
+          answer: { group: 'ג', occupation: 'מנהל/ת מוצר' },
           note: null,
         }),
       )

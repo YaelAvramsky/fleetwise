@@ -371,7 +371,9 @@ export interface components {
         };
         /**
          * CompareRequest
-         * @description POST .../compare: replaces the alternative list wholesale (BR-16).
+         * @description POST .../compare: replaces the alternative list wholesale (BR-16). Each
+         *     choice may appear once. ``participationOverride`` is ignored on input: a
+         *     stored rep answer stays with its choice (UIR-02).
          */
         CompareRequest: {
             /** Alternatives */
@@ -874,7 +876,12 @@ export interface components {
             /** Valueofuse */
             valueOfUse: number;
         };
-        /** VehicleSearchResponse */
+        /**
+         * VehicleSearchResponse
+         * @description ``status`` is decided over every matching row; ``candidates`` lists at
+         *     most ``MAX_SEARCH_CANDIDATES`` of them and ``candidateCount`` says how
+         *     many matched in all.
+         */
         VehicleSearchResponse: {
             /**
              * Status
@@ -883,6 +890,8 @@ export interface components {
             status: "resolved" | "equivalent_candidates" | "ambiguous" | "not_found";
             /** Candidates */
             candidates: components["schemas"]["VehicleRowResponse"][];
+            /** Candidatecount */
+            candidateCount: number;
             /** Distinguishingattributes */
             distinguishingAttributes: string[];
         };

@@ -264,6 +264,21 @@ def answer_question(
     except UnknownOccupationError as exc:
         raise unprocessable("UNKNOWN_OCCUPATION", f"עיסוק לא מוכר: {exc}") from exc
 
+    if isinstance(resolved, ProfileResolved) and resolved.occupation is None:
+        # BR-13: keeping an occupation that is not in the table would leave the
+        # conflict unresolvable - only a table occupation can settle it.
+        conversation_now = conversations.get(question.conversation_id)
+        stated = (
+            _parse_state(conversation_now.state).profile.occupation
+            if conversation_now is not None
+            else None
+        )
+        if not any(o.name == stated for o in app_data.occupations):
+            raise unprocessable(
+                "OCCUPATION_REQUIRED",
+                "העיסוק שנמסר אינו בטבלת העיסוקים - יש לבחור עיסוק מהטבלה",
+            )
+
     try:
         question = questions.answer(
             question_id,

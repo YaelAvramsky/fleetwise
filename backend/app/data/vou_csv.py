@@ -101,6 +101,10 @@ def _parse_row(fields: list[str], line_number: int) -> VouRow:
     )
 
 
+def _normalize_text(text: str) -> str:
+    return " ".join(text.split()).casefold()
+
+
 class VouCsvIndex:
     """In-memory index over the value-of-use CSV: exact lookup plus text/year search."""
 
@@ -109,7 +113,9 @@ class VouCsvIndex:
         self._by_key: dict[VouKey, VouRow] = {}
         for row in rows:
             # Verified unique across the real 77,988-row CSV (PLAN.md S5); a
-            # duplicate here would silently shadow a row, so the loader checks it.
+            # duplicate here would silently shadow a row, so it is refused.
+            if row.key in self._by_key:
+                raise VouCsvLoadError(f"Duplicate value-of-use key {row.key!r}")
             self._by_key[row.key] = row
 
     def __len__(self) -> int:
@@ -138,16 +144,20 @@ class VouCsvIndex:
         type_code: str | None = None,
     ) -> list[VouRow]:
         """§4.1 step 2: candidates by text and registration year. A name alone
-        never selects a car - narrowing (step 3) and resolution (step 4) decide that."""
+        never selects a car - narrowing (step 3) and resolution (step 4) decide that.
+        Text matching ignores case and repeated spaces ("corolla  cross" finds
+        "COROLLA CROSS"); it only widens the candidate list, never picks a row."""
         results = self._rows
         if reg_year is not None:
             results = [r for r in results if r.reg_year == reg_year]
         if type_code is not None:
             results = [r for r in results if r.vehicle_type_code == type_code]
         if manufacturer_text is not None:
-            results = [r for r in results if manufacturer_text in r.manufacturer_name]
+            wanted = _normalize_text(manufacturer_text)
+            results = [r for r in results if wanted in _normalize_text(r.manufacturer_name)]
         if commercial_name is not None:
-            results = [r for r in results if commercial_name in r.commercial_name]
+            wanted = _normalize_text(commercial_name)
+            results = [r for r in results if wanted in _normalize_text(r.commercial_name)]
         return results
 
 

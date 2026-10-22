@@ -112,7 +112,11 @@ def test_set_current_situation_catalogue_car_happy_path(app_data: AppData) -> No
 
 
 def test_set_current_situation_rejects_reg_year_mismatch(app_data: AppData) -> None:
-    ctx = _ctx(app_data, ConversationState(profile=E001_PROFILE), employee_text="שנת 2019")
+    ctx = _ctx(
+        app_data,
+        ConversationState(profile=E001_PROFILE),
+        employee_text="היום יש לי COROLLA CROSS, שנת 2019",
+    )
     result = execute_tool(
         "set_current_situation",
         {"kind": "catalogue_car", "carId": "CAR-09", "confirmedRegYear": "2019"},
@@ -233,7 +237,7 @@ def test_a_blocked_eligibility_check_keeps_the_choice_for_the_comparison(
     # A live run: the employee named ATTO 3 while the group/occupation check was
     # blocked; after the rep resolved it, the table had no alternative at all.
     profile = E001_PROFILE.model_copy(update={"group": "א"})  # table says ג
-    ctx = _ctx(app_data, ConversationState(profile=profile))
+    ctx = _ctx(app_data, ConversationState(profile=profile), employee_text="מעניין אותי ATTO 3")
     result = execute_tool("check_eligibility", {"choice": "CAR-10"}, ctx)
     assert result.llm_view["eligible"] is None
     assert [a.choice for a in ctx.state.alternatives] == ["CAR-10"]
@@ -247,7 +251,7 @@ def test_an_unknown_children_count_keeps_the_family_car_for_the_comparison(
     app_data: AppData,
 ) -> None:
     profile = E001_PROFILE.model_copy(update={"children_up_to_max_age": None})
-    ctx = _ctx(app_data, ConversationState(profile=profile))
+    ctx = _ctx(app_data, ConversationState(profile=profile), employee_text="אולי CARNIVAL")
     result = execute_tool("check_eligibility", {"choice": "CAR-19"}, ctx)
     assert result.llm_view["error"] == "MISSING_CHILDREN_COUNT"
     assert [a.choice for a in ctx.state.alternatives] == ["CAR-19"]
@@ -266,7 +270,11 @@ def test_an_answered_eligibility_check_leaves_the_comparison_alone(app_data: App
 
 
 def test_compare_reproduces_e001_reference_numbers(app_data: AppData) -> None:
-    ctx = _ctx(app_data, ConversationState(profile=E001_PROFILE, current=E001_CURRENT))
+    ctx = _ctx(
+        app_data,
+        ConversationState(profile=E001_PROFILE, current=E001_CURRENT),
+        employee_text="מעניין אותי ATTO 3",
+    )
     result = execute_tool("compare", {"choices": ["CAR-10"]}, ctx)
     assert result.llm_view["todayNetDisplay"] == 11032
     alt = result.llm_view["alternatives"][0]  # type: ignore[index]
@@ -477,3 +485,130 @@ def test_today_participation_context_names_the_car_and_group(app_data: AppData) 
         "carLabel": "COROLLA CROSS (2025)",
         "group": "ג",
     }
+
+
+# ---------------------------------------------------------------------------
+# Audit regressions
+# ---------------------------------------------------------------------------
+
+
+def test_update_profile_normalizes_a_spoken_group(app_data: AppData) -> None:
+    ctx = _ctx(app_data, ConversationState())
+    result = execute_tool("update_profile", {"group": "קבוצה ג'"}, ctx)
+    assert result.llm_view == {"updated": ["group"], "rejected": []}
+    assert ctx.state.profile.group == "ג"
+
+
+def test_update_profile_refuses_a_group_outside_the_rules(app_data: AppData) -> None:
+    ctx = _ctx(app_data, ConversationState())
+    result = execute_tool("update_profile", {"group": "ה"}, ctx)
+    assert result.llm_view == {"updated": [], "rejected": ["group"]}
+    assert ctx.state.profile.group is None
+
+
+def test_list_catalogue_never_lists_above_the_employee_group(app_data: AppData) -> None:
+    ctx = _ctx(app_data, ConversationState(profile=E001_PROFILE))
+    widened = execute_tool("list_catalogue", {"maxGroup": "ד"}, ctx)
+    assert {c["group"] for c in widened.llm_view["cars"]} == {"א", "ב", "ג"}
+    narrowed = execute_tool("list_catalogue", {"maxGroup": "א"}, ctx)
+    assert {c["group"] for c in narrowed.llm_view["cars"]} == {"א"}
+
+
+def test_compare_drops_a_repeated_choice(app_data: AppData) -> None:
+    ctx = _ctx(
+        app_data,
+        ConversationState(profile=E001_PROFILE, current=E001_CURRENT),
+        employee_text="מעניין אותי ATTO 3",
+    )
+    result = execute_tool("compare", {"choices": ["CAR-10", "CAR-10"]}, ctx)
+    assert [a["choice"] for a in result.llm_view["alternatives"]] == ["CAR-10"]
+
+
+def test_check_eligibility_accepts_a_rep_confirmed_group(app_data: AppData) -> None:
+    confirmed = E001_PROFILE.model_copy(update={"group": "ב", "group_source": "rep_answer"})
+    ctx = _ctx(app_data, ConversationState(profile=confirmed))
+    result = execute_tool("check_eligibility", {"choice": "CAR-10"}, ctx)
+    assert result.llm_view["eligible"] is False  # a verdict for group ב, not "no verdict"
+    assert "profile_consistency" not in ctx.blocked_evidence
+
+
+def test_compare_withholds_an_alternative_whose_rep_question_is_open(app_data: AppData) -> None:
+    """BR-11: the model gets exactly what the screen shows - no net for a car
+    whose participation is with the rep, so it cannot repeat one in chat."""
+    ctx = _ctx(
+        app_data,
+        ConversationState(profile=E001_PROFILE, current=E001_CURRENT),
+        employee_text="מעניין אותי ATTO 3 או EV3",
+    )
+    ctx.open_questions = [("participation_amount", "alt:CAR-10"), ("free_text", None)]
+    result = execute_tool("compare", {"choices": ["CAR-10", "CAR-11"]}, ctx)
+    atto, ev3 = result.llm_view["alternatives"]
+    assert (atto["status"], atto["netDisplay"], atto["diffDisplay"]) == ("pending_rep", None, None)
+    assert ev3["status"] == "ok"
+    assert isinstance(ev3["netDisplay"], int)
+    assert result.llm_view["todayNetDisplay"] == 11032
+
+    ctx.open_questions = []
+    (released,) = execute_tool("compare", {"choices": ["CAR-10"]}, ctx).llm_view["alternatives"]
+    assert (released["status"], released["netDisplay"]) == ("ok", 11693)
+
+
+def test_list_catalogue_electric_only_follows_the_csv_drive_code(app_data: AppData) -> None:
+    """BR-06/07: electric means drive code 3 in the CSV - the plug-in SPORTAGE
+    HEV (group ד) and the hybrids are never offered as "electric"."""
+    group_d = E001_PROFILE.model_copy(update={"group": "ד"})
+    ctx = _ctx(app_data, ConversationState(profile=group_d))
+    cars = execute_tool("list_catalogue", {"electricOnly": True}, ctx).llm_view["cars"]
+    assert [c["modelName"] for c in cars] == [
+        "BYD DOLPHIN", "MG4", "KONA EV", "ATTO 3", "EV3", "MODEL 3", "SEAL",
+    ]  # fmt: skip
+    assert all(c["getsElectricBonus"] for c in cars)
+
+
+def test_a_bare_no_answers_the_question_about_a_car_today(app_data: AppData) -> None:
+    ctx = _ctx(app_data, ConversationState(profile=E001_PROFILE), employee_text="שלום\nלא")
+    assert execute_tool("set_current_situation", {"kind": "no_car"}, ctx).llm_view == {
+        "status": "ok",
+        "current": "no_car",
+    }
+
+
+def test_list_catalogue_waits_for_the_group(app_data: AppData) -> None:
+    """Live run: before the group was known the listing held every group,
+    group ד included. The SPEC script asks the group first."""
+    ctx = _ctx(app_data, ConversationState())
+    result = execute_tool("list_catalogue", {"electricOnly": True}, ctx)
+    assert result.llm_view["error"] == "MISSING_GROUP"
+    assert "cars" not in result.llm_view
+
+
+def test_list_catalogue_points_back_to_a_car_named_in_this_message(app_data: AppData) -> None:
+    """User's live run: "BYD Atto 3 החשמלי" got the electric list and "which
+    one?" - the car was already named, so the listing says so."""
+    ctx = _ctx(app_data, ConversationState(profile=E001_PROFILE))
+    ctx.latest_employee_text = "BYD Atto 3 החשמלי"
+    named = execute_tool("list_catalogue", {"electricOnly": True}, ctx).llm_view
+    assert named["alreadyChosen"] == [{"id": "CAR-10", "modelName": "ATTO 3"}]
+
+    ctx.latest_employee_text = "אני שוקלת לעבור לרכב חשמלי"
+    kind_only = execute_tool("list_catalogue", {"electricOnly": True}, ctx).llm_view
+    assert "alreadyChosen" not in kind_only
+
+
+def test_compare_accepts_a_catalogue_model_name_and_still_checks_the_choice(
+    app_data: AppData,
+) -> None:
+    """Live runs: compare(["BYD Atto 3"]) failed as INVALID_ARGUMENTS and cost
+    the model a catalogue lookup to find "CAR-10"."""
+    ctx = _ctx(
+        app_data,
+        ConversationState(profile=E001_PROFILE, current=E001_CURRENT),
+        employee_text="BYD Atto 3 החשמלי",
+    )
+    (alt,) = execute_tool("compare", {"choices": ["BYD Atto 3"]}, ctx).llm_view["alternatives"]
+    assert (alt["choice"], alt["netDisplay"], alt["diffDisplay"]) == ("CAR-10", 11693, 661)
+
+    unknown = execute_tool("compare", {"choices": ["TESLA ROADSTER"]}, ctx).llm_view
+    assert unknown["error"] == "INVALID_ARGUMENTS"
+    not_named = execute_tool("compare", {"choices": ["EV3"]}, ctx).llm_view
+    assert not_named["error"] == "NOT_CHOSEN_BY_EMPLOYEE"

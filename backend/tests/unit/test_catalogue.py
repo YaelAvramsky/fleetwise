@@ -2,11 +2,19 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
-from app.data.catalogue import CatalogueCar, CatalogueLoadError, load_catalogue
+from app.config.rules_schema import RulesConfig
+from app.data.catalogue import (
+    CatalogueCar,
+    CatalogueLoadError,
+    cars_named_in,
+    filter_catalogue_by_group,
+    load_catalogue,
+)
 
 
 def test_loads_20_cars_in_expected_groups(catalogue: list[CatalogueCar]) -> None:
@@ -43,3 +51,42 @@ def test_family_cars_flagged(catalogue: list[CatalogueCar]) -> None:
 def test_missing_file_fails_fast(tmp_path: Path) -> None:
     with pytest.raises(CatalogueLoadError):
         load_catalogue(tmp_path / "does-not-exist.xlsx")
+
+
+def test_listing_leaves_out_a_regular_car_above_its_budget_a14(
+    catalogue: list[CatalogueCar], rules_config: RulesConfig
+) -> None:
+    """X21: flagged at startup, and not offered as an alternative - but still
+    listed for picking today's car, which is whatever the employee has."""
+    over = [
+        replace(car, company_cost=rules_config.budgets["ג"] + 1) if car.id == "CAR-11" else car
+        for car in catalogue
+    ]
+    offered = filter_catalogue_by_group(
+        over, rules_config.groupOrder, max_group="ד", include_family=False,
+        budgets=rules_config.budgets,
+    )  # fmt: skip
+    assert "CAR-11" not in {c.id for c in offered}
+    assert len(offered) == 17
+    everything = filter_catalogue_by_group(
+        over, rules_config.groupOrder, max_group=None, include_family=False,
+        budgets=rules_config.budgets,
+    )  # fmt: skip
+    assert "CAR-11" in {c.id for c in everything}
+
+
+@pytest.mark.parametrize(
+    ("text", "models"),
+    [
+        ("היום יש לי COROLLA CROSS, שנת 2025", ["COROLLA CROSS"]),
+        ("מעניין אותי atto3 ו-Ev3", ["ATTO 3", "EV3"]),
+        ("אני שוקל לעבור לרכב חשמלי", []),
+        ("KONA EV או MODEL 3 של טסלה", ["KONA EV", "MODEL 3"]),
+        ("COROLLA וגם COROLLA CROSS", ["COROLLA CROSS", "COROLLA"]),
+        ("RAV40 SEALED", []),
+    ],
+)
+def test_cars_named_in_reads_model_names_only(
+    catalogue: list[CatalogueCar], text: str, models: list[str]
+) -> None:
+    assert [car.model_name for car in cars_named_in(text, catalogue)] == models

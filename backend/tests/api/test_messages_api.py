@@ -210,6 +210,30 @@ def test_field_role_waiver_is_refused_with_the_exact_reason_text(client: TestCli
     assert alt["netDisplay"] is None
 
 
+def test_group_b_employee_with_a_car_can_waive_it(client: TestClient) -> None:
+    """SPEC tip: the bot must work for a group ב employee who wants to give up
+    the car, not only for the scripted demo. Expected nets computed
+    independently of the engine (2025 tables, SPEC §5)."""
+    conv_id = _create(client)
+    _send(
+        client,
+        conv_id,
+        "קבוצה ב, מפתחת תוכנה, בסיס 15000, עמלות 0, בונוס 0, פנסיה 6%, "
+        "קרן השתלמות 2.5%, 2.25 נקודות זיכוי, 1 ילדים",
+    )
+    _send(client, conv_id, "היום יש לי COROLLA, שנת 2026, השתתפות 250")
+    body = _send(client, conv_id, "אני רוצה לוותר על הרכב ולקבל אחזקה")
+
+    assert body["profile"]["occupation"] == "מפתח/ת תוכנה"
+    assert body["today"]["netDisplay"] == 9253
+    alt = _alt(body, "waiver")
+    assert (alt["status"], alt["eligible"]) == ("ok", True)
+    assert alt["reason"] == "העיסוק מאפשר ויתור"
+    assert alt["facts"]["maintenance"] == 1500
+    assert alt["netDisplay"] == 12134
+    assert alt["diffDisplay"] == 2881
+
+
 # ---------------------------------------------------------------------------
 # AGENT-05: refusing to estimate/guess.
 # ---------------------------------------------------------------------------

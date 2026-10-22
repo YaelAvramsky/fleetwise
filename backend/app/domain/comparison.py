@@ -64,7 +64,13 @@ def compare(
         alt_breakdown = scenario_net(profile, scenario, rules)
         alt_display = to_display(alt_breakdown.net)
         explanation = build_two_line_explanation(
-            today, today_breakdown, scenario, alt_breakdown, rules.electric.netBonus
+            today,
+            today_breakdown,
+            scenario,
+            alt_breakdown,
+            rules.electric.netBonus,
+            electric_grossed_up=rules.electric.method == "gross_up",
+            maintenance_taxable=rules.waiver.maintenanceIsTaxable,
         )
         results.append(
             AlternativeResult(
