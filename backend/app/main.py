@@ -64,7 +64,7 @@ def create_app(*, database_url: str | None = None) -> FastAPI:
         vou_index = load_vou_csv(settings.vou_csv_path)
         catalogue = load_catalogue(settings.challenge_xlsx_path)
         occupations = load_occupations(settings.challenge_xlsx_path)
-        warnings = run_startup_validation(catalogue, vou_index, rules)
+        warnings = run_startup_validation(catalogue, vou_index, rules, occupations)
         load_ms = round((perf_counter() - load_started) * 1000)
 
         app.state.data = AppData(

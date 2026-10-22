@@ -41,5 +41,6 @@ def list_catalogue(
         app_data.rules.groupOrder,
         max_group=group,
         include_family=familyEligible,
+        budgets=app_data.rules.budgets,
     )
     return [_to_response(c) for c in cars]

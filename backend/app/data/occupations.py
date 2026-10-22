@@ -101,7 +101,17 @@ def load_occupations(path: str | Path) -> list[Occupation]:
         if row[0] is None:
             continue  # trailing blank row
         waiver_allowed = _parse_yes_no(row[3], line_number=line_number, column="מותר לוותר")
-        maintenance = int(row[4]) if row[4] is not None else 0
+        try:
+            maintenance = int(row[4]) if row[4] is not None else 0
+        except (TypeError, ValueError) as exc:
+            raise OccupationsLoadError(
+                f"Row {line_number} has a non-numeric maintenance amount: {row[4]!r}"
+            ) from exc
+        if waiver_allowed and maintenance <= 0:
+            # A waiver with no amount would compute a ₪0 maintenance - a guess.
+            raise OccupationsLoadError(
+                f"Row {line_number} allows a waiver but has no maintenance amount"
+            )
         occupations.append(
             Occupation(
                 name=str(row[0]).strip(),

@@ -100,3 +100,21 @@ def test_vehicle_search_equivalent_candidates_for_corolla_cross(app_client: Test
 def test_vehicle_search_unknown_name_is_not_found(app_client: TestClient) -> None:
     response = app_client.get("/api/vehicles/search", params={"q": "NOT-A-REAL-CAR-XYZ"}).json()
     assert response["status"] == "not_found"
+
+
+def test_vehicle_search_lists_at_most_200_rows_but_counts_them_all(
+    app_client: TestClient,
+) -> None:
+    """SEC-05: an unfiltered search matches the whole CSV; the verdict covers
+    every row, the response lists only the first 200."""
+    body = app_client.get("/api/vehicles/search").json()
+    assert body["status"] == "ambiguous"
+    assert body["candidateCount"] == 77988
+    assert len(body["candidates"]) == 200
+
+
+def test_vehicle_search_ignores_case(app_client: TestClient) -> None:
+    upper = app_client.get("/api/vehicles/search", params={"q": "MAZDA 3", "regYear": "2025"})
+    lower = app_client.get("/api/vehicles/search", params={"q": "mazda 3", "regYear": "2025"})
+    assert upper.json() == lower.json()
+    assert lower.json()["candidateCount"] == len(lower.json()["candidates"]) > 0

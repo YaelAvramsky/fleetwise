@@ -29,7 +29,10 @@ MAX_CREDIT_POINTS = Decimal("50")
 MAX_CHILDREN = 30
 MAX_TEXT_FIELD_LENGTH = 100
 MAX_CODE_LENGTH = 16
-MAX_EQUIVALENT_KEYS = 50
+# One less than the vehicle search's candidate cap: a calculation-resolved
+# car stores every other row the search listed.
+MAX_SEARCH_CANDIDATES = 200
+MAX_EQUIVALENT_KEYS = MAX_SEARCH_CANDIDATES - 1
 
 # Every state model below is part of the public API contract (nested in
 # ConversationResponse/ProfilePatchRequest), so it is camelCase on the wire

@@ -95,6 +95,8 @@ export const he = {
     resolved: 'נמצא רכב אחד תואם:',
     equivalent: (count: number) =>
       `נמצאו ${count} רכבים תואמים; החישוב זהה לכולם (אותו שווי שימוש ואותו סוג הנעה).`,
+    truncated: (shown: number, total: number) =>
+      `מוצגים ${shown} הראשונים מתוך ${total} - אפשר לצמצם לפי שנת רישום או שם מדויק יותר.`,
     equivalentStored: (count: number) =>
       `${count} רכבים תואמים במאגר; החישוב זהה לכולם.`,
     save: 'שמירת המצב היום',
@@ -125,6 +127,8 @@ export const he = {
   comparison: {
     title: 'השוואה',
     empty: 'כשכל הנתונים יהיו אצלי, ההשוואה תופיע כאן.',
+    todayWaitsForGroup:
+      'הרכב היום הוא מהמסלול המשפחתי, וחלקך בפער תלוי בתקציב הקבוצה - החישוב יופיע אחרי שהקבוצה תאושר.',
     missingToday: 'כדי לחשב את המצב היום חסרים:',
     noAlternatives: 'עוד לא נבחרה חלופה. אפשר לבחור למטה או לכתוב בצ׳אט.',
     caption: 'השוואת הנטו בין המצב היום לחלופות',
@@ -143,8 +147,10 @@ export const he = {
     currentState: 'המצב הנוכחי',
     costOfBudget: (cost: string, budget: string) => `${cost} מתוך ${budget}`,
     noCost: '—',
-    electricGross: (gross: string) => `החזר חשמל ${gross} ברוטו (מגולם)`,
-    maintenance: (amount: string) => `אחזקת רכב ${amount} (חייבת במס)`,
+    // The explanation line says whether it is grossed up; this cell is true under either method.
+    electricGross: (gross: string) => `החזר חשמל ${gross} ברוטו`,
+    // Whether it is taxed comes from the rules; the explanation line says which.
+    maintenance: (amount: string) => `אחזקת רכב ${amount}`,
     none: '—',
     netWithheld: 'לא מוצג',
     diffUp: 'עלייה בנטו',
@@ -248,6 +254,7 @@ export const rep = {
     groupRequired: 'יש לבחור קבוצה',
     occupation: 'עיסוק',
     occupationUnchanged: 'ללא שינוי בעיסוק',
+    occupationRequired: 'העיסוק שנמסר אינו בטבלה - יש לבחור עיסוק מהטבלה',
     chooseGroup: 'בחירת קבוצה…',
     freeText: 'התשובה לעובד/ת',
     freeTextRequired: 'יש לכתוב תשובה',

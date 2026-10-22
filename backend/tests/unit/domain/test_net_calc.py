@@ -313,3 +313,90 @@ def test_waiver_maintenance_is_taxable_but_not_pensionable(rules_config: RulesCo
     assert breakdown.taxable == profile.gross + scenario.maintenance
     assert breakdown.pension == profile.gross * profile.pension_rate
     assert breakdown.study_fund == profile.gross * profile.study_fund_rate
+
+
+# --- Config flags the engine must honour (pilot swaps data, not code) ------
+
+
+def _with_waiver_flags(rules: RulesConfig, **flags: bool) -> RulesConfig:
+    return rules.model_copy(update={"waiver": rules.waiver.model_copy(update=flags)})
+
+
+def _waiver_profile() -> EmployeeProfile:
+    return EmployeeProfile(
+        group="ג",
+        occupation="מנהל/ת פיתוח",
+        base_salary=Decimal(27000),
+        commissions=Decimal(0),
+        bonus=Decimal(0),
+        pension_rate=Decimal("0.07"),
+        study_fund_rate=Decimal("0.025"),
+        credit_points=Decimal(0),
+        children_up_to_max_age=0,
+    )
+
+
+def test_non_taxable_maintenance_stays_out_of_every_tax_base(rules_config: RulesConfig) -> None:
+    rules = _with_waiver_flags(rules_config, maintenanceIsTaxable=False)
+    profile = _waiver_profile()
+    scenario = WaiverScenario(label="ויתור", maintenance=Decimal(2000))
+
+    breakdown = scenario_net(profile, scenario, rules)
+    no_car = scenario_net(profile, NoCarScenario(), rules)
+
+    assert breakdown.taxable == profile.gross
+    assert breakdown.income_tax == no_car.income_tax
+    assert breakdown.national_insurance + breakdown.health == (
+        no_car.national_insurance + no_car.health
+    )
+    assert breakdown.net == no_car.net + scenario.maintenance
+
+
+def test_pensionable_maintenance_enters_the_pension_base_only(rules_config: RulesConfig) -> None:
+    rules = _with_waiver_flags(rules_config, maintenanceIsPensionable=True)
+    profile = _waiver_profile()
+    scenario = WaiverScenario(label="ויתור", maintenance=Decimal(2000))
+
+    breakdown = scenario_net(profile, scenario, rules)
+
+    assert breakdown.pension == (profile.gross + scenario.maintenance) * profile.pension_rate
+    assert breakdown.study_fund == profile.gross * profile.study_fund_rate
+
+
+def test_participation_reduces_taxable_value_of_use_only_when_configured(
+    rules_config: RulesConfig,
+) -> None:
+    participation_cfg = rules_config.netMethod.participation.model_copy(
+        update={"reducesValueOfUse": True}
+    )
+    rules = rules_config.model_copy(
+        update={
+            "netMethod": rules_config.netMethod.model_copy(
+                update={"participation": participation_cfg}
+            )
+        }
+    )
+    profile = _flat_profile(rules_config, gross=18500)
+    scenario = CarScenario(
+        label="TUCSON (2025)",
+        value_of_use=Decimal(4790),
+        drive_code="0",
+        participation=Decimal(400),
+        participation_source="catalogue_default",
+    )
+    tiny_vou = CarScenario(
+        label="x",
+        value_of_use=Decimal(100),
+        drive_code="0",
+        participation=Decimal(400),
+        participation_source="catalogue_default",
+    )
+
+    default = scenario_net(profile, scenario, rules_config)
+    reduced = scenario_net(profile, scenario, rules)
+
+    assert default.taxable == profile.gross + Decimal(4790)
+    assert reduced.taxable == profile.gross + Decimal(4390)
+    assert reduced.value_of_use == Decimal(4790)
+    assert reduced.participation == Decimal(400)
+    assert scenario_net(profile, tiny_vou, rules).taxable == profile.gross

@@ -47,6 +47,7 @@ export function AnswerForm({ kind, context, groups, occupations, onSubmit }: Ans
   const [touched, setTouched] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [serverError, setServerError] = useState<string | null>(null)
+  const statedOccupationInTable = occupations.some((o) => o.name === context.statedOccupation)
 
   function clientError(): string | null {
     switch (kind) {
@@ -55,7 +56,9 @@ export function AnswerForm({ kind, context, groups, occupations, onSubmit }: Ans
       case 'vehicle_identification':
         return vehicle ? null : rep.answer.vehicleRequired
       case 'profile_consistency':
-        return group ? null : rep.answer.groupRequired
+        if (!group) return rep.answer.groupRequired
+        // BR-13: an occupation outside the table can only be settled by a table one.
+        return occupation || statedOccupationInTable ? null : rep.answer.occupationRequired
       case 'free_text':
         return freeText.trim() ? null : rep.answer.freeTextRequired
     }

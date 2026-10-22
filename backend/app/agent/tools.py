@@ -18,15 +18,16 @@ message), so the orchestrator seeds it from the persisted tool rows via
 from __future__ import annotations
 
 import logging
+import re
 from dataclasses import dataclass, field
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 
 from app.agent.guard import check_numeric_grounding
 from app.agent.llm_port import ToolSpec
-from app.api.compute import compute
+from app.api.compute import compute, profile_consistency
 from app.api.errors import ApiError
 from app.api.state_schemas import (
     AlternativeChoice,
@@ -40,7 +41,7 @@ from app.api.state_schemas import (
     carry_profile_source,
 )
 from app.app_data import AppData
-from app.data.catalogue import filter_catalogue_by_group
+from app.data.catalogue import CatalogueCar, cars_named_in, filter_catalogue_by_group
 from app.data.occupations import match_occupation_name
 from app.data.vehicle_resolution import (
     AmbiguousVehicle,
@@ -113,6 +114,8 @@ class ToolContext:
     state: ConversationState
     employee_text: str
     rep_contact: dict[str, Any] | None
+    # This turn's own message, apart from the whole history in employee_text.
+    latest_employee_text: str = ""
     blocked_evidence: dict[str, bool] = field(default_factory=dict)
     pending_rep_questions: list[PendingRepQuestion] = field(default_factory=list)
     last_vehicle_row: VouRow | None = None
@@ -123,6 +126,9 @@ class ToolContext:
     # (kind, target scenario) of the conversation's open rep questions, so the
     # same question is never sent twice.
     open_questions: list[tuple[str, str | None]] = field(default_factory=list)
+    # CSV keys a resolve_current_vehicle search returned in this conversation:
+    # the only keys set_current_situation accepts for a non-catalogue car.
+    seen_vehicle_keys: set[tuple[str, ...]] = field(default_factory=set)
 
 
 @dataclass(frozen=True, slots=True)
@@ -134,6 +140,13 @@ def _reject(view: dict[str, Any]) -> ToolResult:
     return ToolResult(llm_view=view)
 
 
+def _normalize_group(text: str) -> str:
+    """"קבוצה ג'" or "ג׳" is the group "ג"; anything else stays as written and
+    is refused unless it is a configured group."""
+    group = text.strip().removeprefix("קבוצה").strip()
+    return group.rstrip("׳'\"״ ").strip()
+
+
 def _as_decimal(value: Any) -> Decimal | None:
     if value is None:
         return None
@@ -141,6 +154,47 @@ def _as_decimal(value: Any) -> Decimal | None:
         return Decimal(str(value))
     except InvalidOperation:
         return None
+
+
+_KEY_ARGS = ("regYear", "vehicleTypeCode", "manufacturerCode", "modelCode")
+_YEAR_PATTERN = re.compile(r"(?<!\d)(?:19|20)\d{2}(?!\d)")
+# "אין לי רכב", "בלי רכב", "ללא רכב", "אני לא מקבל/ת רכב" - or a bare "לא"/"אין"
+# as the latest message, answering the agent's own question about a car today.
+_NO_CAR_PATTERN = re.compile(r"(?:אין|בלי|ללא|לא)(?:\s+\S+){0,2}\s+(?:רכב|מכונית)")
+_BARE_NEGATIVE_PATTERN = re.compile(r"^\s*(?:לא|אין|אין לי)[\s.!,]*$")
+_WAIVER_WORDS = ("ויתור", "לוותר", "אחזקה", "אחזקת")
+
+
+def _not_stated(what: str) -> dict[str, Any]:
+    return {
+        "error": "NOT_STATED_BY_EMPLOYEE",
+        "message": f"העובד/ת לא מסר/ה בשיחה {what} - יש לשאול, לא להניח",
+    }
+
+
+def _year_stated(year: str, employee_text: str) -> bool:
+    return year in _YEAR_PATTERN.findall(employee_text)
+
+
+def _no_car_stated(employee_text: str) -> bool:
+    lines = [line for line in employee_text.splitlines() if line.strip()]
+    return bool(_NO_CAR_PATTERN.search(employee_text)) or bool(
+        lines and _BARE_NEGATIVE_PATTERN.match(lines[-1])
+    )
+
+
+def chosen_by_employee(choice: str, ctx: ToolContext) -> bool:
+    """An alternative is the employee's choice when it is already in the
+    saved comparison (picked on the screen, or accepted earlier in the chat)
+    or the employee's own messages name it: a catalogue model name, or a
+    waiver. A kind of car ("something electric") names no car - the agent
+    has to show the matching cars and ask."""
+    if any(a.choice == choice for a in ctx.state.alternatives):
+        return True
+    if choice == "waiver":
+        return any(word in ctx.employee_text for word in _WAIVER_WORDS)
+    named = cars_named_in(ctx.employee_text, ctx.app_data.catalogue)
+    return any(car.id == choice for car in named)
 
 
 # ---------------------------------------------------------------------------
@@ -153,10 +207,16 @@ def _handle_update_profile(args: dict[str, Any], ctx: ToolContext) -> ToolResult
     rejected: list[str] = []
     patch: dict[str, Any] = {}
 
-    for field_name in ("group", "occupation"):
-        if field_name in args and args[field_name] is not None:
-            patch[field_name] = str(args[field_name])
-            updated.append(field_name)
+    if args.get("group") is not None:
+        group = _normalize_group(str(args["group"]))
+        if group in ctx.app_data.rules.groupOrder:
+            patch["group"] = group
+            updated.append("group")
+        else:
+            rejected.append("group")
+    if args.get("occupation") is not None:
+        patch["occupation"] = str(args["occupation"])
+        updated.append("occupation")
     if "occupation" in patch:
         # "מנהלת מוצר" is the table's "מנהל/ת מוצר": store the table's name, or
         # the consistency check (BR-13) reports it as not in the table.
@@ -171,7 +231,7 @@ def _handle_update_profile(args: dict[str, Any], ctx: ToolContext) -> ToolResult
         if value is None:
             rejected.append(field_name)
             continue
-        if not check_numeric_grounding(value, ctx.employee_text):
+        if not check_numeric_grounding(value, ctx.employee_text, field_name):
             rejected.append(field_name)
             continue
         patch[field_name] = value if field_name != "children_up_to_max_age" else int(value)
@@ -219,6 +279,11 @@ def _handle_set_current_situation(args: dict[str, Any], ctx: ToolContext) -> Too
         confirmed_reg_year = args.get("confirmedRegYear")
         if not car_id or not confirmed_reg_year:
             return _reject({"error": "MISSING_FIELDS", "message": "carId ו-confirmedRegYear חובה"})
+        named = {car.id for car in cars_named_in(ctx.employee_text, ctx.app_data.catalogue)}
+        if str(car_id) not in named:
+            return _reject(_not_stated("דגם הרכב הנוכחי"))
+        if not _year_stated(str(confirmed_reg_year), ctx.employee_text):
+            return _reject(_not_stated("שנת הרישום של הרכב הנוכחי"))
         new_current = CurrentCatalogueCar(
             car_id=str(car_id),
             confirmed_reg_year=str(confirmed_reg_year),
@@ -228,12 +293,36 @@ def _handle_set_current_situation(args: dict[str, Any], ctx: ToolContext) -> Too
         for required in ("regYear", "vehicleTypeCode", "manufacturerCode", "modelCode"):
             if not args.get(required):
                 return _reject({"error": "MISSING_FIELDS", "message": f"{required} חובה"})
-        new_current = CurrentResolvedVehicle(
-            reg_year=str(args["regYear"]),
-            vehicle_type_code=str(args["vehicleTypeCode"]),
-            manufacturer_code=str(args["manufacturerCode"]),
-            model_code=str(args["modelCode"]),
-            participation=participation,
+        key = tuple(str(args[k]) for k in _KEY_ARGS)
+        if key not in ctx.seen_vehicle_keys:
+            return _reject(
+                {
+                    "error": "VEHICLE_NOT_RESOLVED",
+                    "message": (
+                        "המפתח לא הגיע מחיפוש resolve_current_vehicle בשיחה הזו - "
+                        "יש לחפש את הרכב לפי מה שהעובד/ת מסר/ה"
+                    ),
+                }
+            )
+        if not _year_stated(str(args["regYear"]), ctx.employee_text):
+            return _reject(_not_stated("שנת הרישום של הרכב הנוכחי"))
+        catalogue_car = _catalogue_car_with_key(key, ctx.app_data)
+        # The catalogue's own row keeps its company cost (cost vs budget) and
+        # the family-track rule; a bare CSV key would lose both.
+        new_current = (
+            CurrentCatalogueCar(
+                car_id=catalogue_car.id,
+                confirmed_reg_year=catalogue_car.reg_year,
+                participation=participation,
+            )
+            if catalogue_car is not None
+            else CurrentResolvedVehicle(
+                reg_year=str(args["regYear"]),
+                vehicle_type_code=str(args["vehicleTypeCode"]),
+                manufacturer_code=str(args["manufacturerCode"]),
+                model_code=str(args["modelCode"]),
+                participation=participation,
+            )
         )
     elif kind == "waiver":
         maintenance = _as_decimal(args.get("maintenance"))
@@ -246,6 +335,8 @@ def _handle_set_current_situation(args: dict[str, Any], ctx: ToolContext) -> Too
             )
         new_current = CurrentWaiver(maintenance=maintenance)
     elif kind == "no_car":
+        if not _no_car_stated(ctx.employee_text):
+            return _reject(_not_stated("שאין לו/ה רכב היום"))
         new_current = CurrentNoCar()
     else:
         return _reject({"error": "UNKNOWN_KIND", "message": f"קינד לא מוכר: {kind}"})
@@ -344,6 +435,101 @@ def failed_vehicle_search_from_history(
 
 
 def _handle_resolve_current_vehicle(args: dict[str, Any], ctx: ToolContext) -> ToolResult:
+    result = _resolve_current_vehicle(args, ctx)
+    if not args.get("carId"):
+        match = _catalogue_match_view(args, ctx)
+        if match is not None:
+            result = ToolResult(llm_view={**result.llm_view, "catalogueMatch": match})
+    ctx.seen_vehicle_keys |= _candidate_keys(result.llm_view)
+    return result
+
+
+def _catalogue_match_view(args: dict[str, Any], ctx: ToolContext) -> dict[str, Any] | None:
+    """A search that names a catalogue model with that car's registration year
+    gets the catalogue car alongside the CSV verdict, which stays as it is:
+    the employee (or the model, from what the employee said) confirms it
+    through ``set_current_situation`` kind=catalogue_car. Nothing is picked
+    here - the employee may have said the car is not the catalogue one."""
+    car = _catalogue_car_searched_for(args, ctx)
+    if car is None:
+        return None
+    rules = ctx.app_data.rules
+    resolved = resolve_from_catalogue(
+        car.id,
+        car.reg_year,
+        catalogue=ctx.app_data.catalogue,
+        vou_index=ctx.app_data.vou_index,
+        vehicle_type_code=rules.catalogue.vehicleTypeCode,
+        tax_year=str(rules.valueOfUse.taxYear),
+    )
+    if resolved is None:
+        return None
+    return {
+        "carId": car.id,
+        **_row_view(resolved.row),
+        "message": (
+            "זה רכב מהקטלוג. אם זה הרכב של העובד/ת, לשמור עם set_current_situation "
+            "kind=catalogue_car (carId ושנת הרישום) - אין צורך לצמצם בין הגרסאות במאגר"
+        ),
+    }
+
+
+def _candidate_keys(view: dict[str, Any]) -> set[tuple[str, ...]]:
+    candidates = view.get("candidates")
+    if not isinstance(candidates, list):
+        candidates = []
+    match = view.get("catalogueMatch")
+    if isinstance(match, dict):
+        candidates = [*candidates, match]
+    return {
+        tuple(str(c[k]) for k in _KEY_ARGS)
+        for c in candidates
+        if isinstance(c, dict) and all(k in c for k in _KEY_ARGS)
+    }
+
+
+def vehicle_keys_from_history(records: list[tuple[str, dict[str, Any]]]) -> set[tuple[str, ...]]:
+    """Replays persisted message rows: every CSV key an earlier
+    ``resolve_current_vehicle`` call returned in this conversation."""
+    keys: set[tuple[str, ...]] = set()
+    for role, content in records:
+        if role == "tool" and content.get("tool") == "resolve_current_vehicle":
+            result = content.get("result")
+            if isinstance(result, dict):
+                keys |= _candidate_keys(result)
+    return keys
+
+
+def _catalogue_car_searched_for(args: dict[str, Any], ctx: ToolContext) -> CatalogueCar | None:
+    """DATA-11 step 1 before step 2: a search that names exactly one catalogue
+    model, with that car's registration year and no narrowing attribute,
+    points at the catalogue car - the CSV alone returns every trim of the
+    model (30 rows for "COROLLA CROSS 2025")."""
+    if any(args.get(k) is not None for k in ("modelDescription", "listPrice", "valueOfUse")):
+        return None
+    searched = " ".join(str(args.get(k) or "") for k in ("commercialName", "manufacturerText"))
+    named = cars_named_in(searched, ctx.app_data.catalogue)
+    reg_year = str(args.get("regYear") or "")
+    matches = [car for car in named if car.reg_year == reg_year]
+    return matches[0] if len(named) == 1 and len(matches) == 1 else None
+
+
+def _catalogue_car_with_key(key: tuple[str, ...], app_data: AppData) -> CatalogueCar | None:
+    reg_year, type_code, manufacturer_code, model_code = key
+    if type_code != app_data.rules.catalogue.vehicleTypeCode:
+        return None
+    return next(
+        (
+            car
+            for car in app_data.catalogue
+            if (car.reg_year, car.manufacturer_code, car.model_code)
+            == (reg_year, manufacturer_code, model_code)
+        ),
+        None,
+    )
+
+
+def _resolve_current_vehicle(args: dict[str, Any], ctx: ToolContext) -> ToolResult:
     rules = ctx.app_data.rules
     tax_year = str(rules.valueOfUse.taxYear)
 
@@ -409,27 +595,77 @@ def _handle_resolve_current_vehicle(args: dict[str, Any], ctx: ToolContext) -> T
 # ---------------------------------------------------------------------------
 
 
+def _listing_max_group(requested: Any, own_group: str | None, group_order: list[str]) -> Any:
+    """BR-02: the model may narrow the listing to a lower group, never widen it
+    past the employee's own group."""
+    if own_group not in group_order:
+        return requested
+    if requested in group_order and group_order.index(requested) <= group_order.index(own_group):
+        return requested
+    return own_group
+
+
+def _is_electric(car: CatalogueCar, app_data: AppData) -> bool:
+    """BR-06/07: the drive code in the CSV row - the same test the bonus uses -
+    not the catalogue's drive text (a plug-in is not electric here)."""
+    rules = app_data.rules
+    row = app_data.vou_index.get(
+        str(rules.valueOfUse.taxYear),
+        car.reg_year,
+        rules.catalogue.vehicleTypeCode,
+        car.manufacturer_code,
+        car.model_code,
+    )
+    return row.drive_code in rules.electric.eligibleDriveCodes
+
+
 def _handle_list_catalogue(args: dict[str, Any], ctx: ToolContext) -> ToolResult:
-    max_group = args.get("maxGroup") or ctx.state.profile.group
+    group_order = ctx.app_data.rules.groupOrder
+    if ctx.state.profile.group not in group_order:
+        # SPEC script: the group comes first, so the list is the employee's
+        # own group and lower - never cars they cannot choose.
+        return _reject(
+            {
+                "error": "MISSING_GROUP",
+                "message": "קבוצת הזכאות עדיין לא ידועה - יש לשאול עליה לפני הצגת הקטלוג",
+            }
+        )
+    max_group = _listing_max_group(args.get("maxGroup"), ctx.state.profile.group, group_order)
     include_family = bool(args.get("includeFamily", False))
     cars = filter_catalogue_by_group(
         ctx.app_data.catalogue,
-        ctx.app_data.rules.groupOrder,
+        group_order,
         max_group=max_group,
         include_family=include_family,
+        budgets=ctx.app_data.rules.budgets,
     )
+    if args.get("electricOnly"):
+        cars = [c for c in cars if _is_electric(c, ctx.app_data)]
+    view: dict[str, Any] = {}
+    named = cars_named_in(ctx.latest_employee_text, ctx.app_data.catalogue)
+    if named:
+        # Live run: "BYD Atto 3 החשמלי" got the electric list and "which one?"
+        # instead of the comparison. A named car is the choice already.
+        view["alreadyChosen"] = [{"id": c.id, "modelName": c.model_name} for c in named]
+        view["message"] = (
+            "העובד/ת כבר בחר/ה בהודעה הזו את הרכבים ב-alreadyChosen - יש להפעיל compare "
+            "איתם עכשיו, בלי להציג רשימה ובלי לשאול שוב"
+        )
     return ToolResult(
         llm_view={
+            **view,
             "cars": [
                 {
                     "id": c.id,
                     "group": c.group,
                     "manufacturerName": c.manufacturer_name,
                     "modelName": c.model_name,
+                    "regYear": c.reg_year,
                     "drive": c.drive,
                     "companyCost": c.company_cost,
                     "employeeParticipationDefault": c.employee_participation_default,
                     "isFamilyCar": c.is_family_car,
+                    "getsElectricBonus": _is_electric(c, ctx.app_data),
                 }
                 for c in cars
             ]
@@ -448,7 +684,9 @@ def _remember_alternative(ctx: ToolContext, choice: str) -> None:
     computed once the missing piece arrives - from the employee or the rep -
     without the employee having to name it again."""
     known = choice == "waiver" or any(car.id == choice for car in ctx.app_data.catalogue)
-    if not known or any(a.choice == choice for a in ctx.state.alternatives):
+    if not known or not chosen_by_employee(choice, ctx):
+        return
+    if any(a.choice == choice for a in ctx.state.alternatives):
         return
     ctx.state = ConversationState(
         profile=ctx.state.profile,
@@ -463,9 +701,7 @@ def _handle_check_eligibility(args: dict[str, Any], ctx: ToolContext) -> ToolRes
     if profile.group is None:
         return _reject({"error": "MISSING_GROUP", "message": "קבוצת הזכאות עדיין לא ידועה"})
 
-    consistency, _ = elig.check_profile_consistency(
-        profile.group, profile.occupation, ctx.app_data.occupations
-    )
+    consistency, _ = profile_consistency(profile, ctx.app_data)
     if consistency in (ProfileConsistency.MISMATCH, ProfileConsistency.NOT_IN_TABLE):
         ctx.blocked_evidence["profile_consistency"] = True
         _remember_alternative(ctx, choice)
@@ -503,7 +739,9 @@ def _handle_check_eligibility(args: dict[str, Any], ctx: ToolContext) -> ToolRes
             )
         result = elig.check_family_track(profile.children_up_to_max_age, ctx.app_data.rules)
     else:
-        result = elig.check_car_choice(profile.group, car.group, ctx.app_data.rules)
+        result = elig.check_car_choice(
+            profile.group, car.group, ctx.app_data.rules, company_cost=car.company_cost
+        )
     return ToolResult(
         llm_view={
             "choice": choice,
@@ -518,20 +756,84 @@ def _handle_check_eligibility(args: dict[str, Any], ctx: ToolContext) -> ToolRes
 # ---------------------------------------------------------------------------
 
 
+class _CompareArgs(BaseModel):
+    choices: list[str]
+
+
+def _catalogue_id_for(choice: str, ctx: ToolContext) -> str:
+    """Live runs: models pass the model name ("BYD Atto 3") instead of the id,
+    got INVALID_ARGUMENTS and spent a catalogue lookup finding "CAR-10". A name
+    that matches exactly one catalogue car is that car's id; anything else is
+    left as given, for AlternativeChoice to accept or refuse."""
+    if choice == "waiver" or any(car.id == choice for car in ctx.app_data.catalogue):
+        return choice
+    named = cars_named_in(choice, ctx.app_data.catalogue)
+    return named[0].id if len(named) == 1 else choice
+
+
+def _withheld_by_open_questions(ctx: ToolContext) -> tuple[frozenset[str], bool]:
+    """BR-11/BR-13, as on the screen (``compute_with_open_questions``): an
+    alternative with an open blocking question - or every verdict while a
+    group conflict is with the rep - is withheld from the model too, so it
+    can never state a net the screen does not show."""
+    blocking = [
+        (kind, scenario)
+        for kind, scenario in ctx.open_questions
+        + [(q.kind, (q.target or {}).get("scenario")) for q in ctx.pending_rep_questions]
+        if kind != "free_text"
+    ]
+    pending = frozenset(
+        scenario.removeprefix("alt:")
+        for _, scenario in blocking
+        if isinstance(scenario, str) and scenario.startswith("alt:")
+    )
+    return pending, any(kind == "profile_consistency" for kind, _ in blocking)
+
+
 def _handle_compare(args: dict[str, Any], ctx: ToolContext) -> ToolResult:
-    choices = args.get("choices") or []
+    raw_choices = [
+        _catalogue_id_for(choice, ctx)
+        for choice in _CompareArgs.model_validate({"choices": args.get("choices") or []}).choices
+    ]
     # A participation the rep answered for a car stays with that car when the
     # model re-compares it; the model cannot set an override itself.
     overrides = {a.choice: a.participation_override for a in ctx.state.alternatives}
     alternatives = [
-        AlternativeChoice(choice=str(c), participation_override=overrides.get(str(c)))
-        for c in choices
+        AlternativeChoice(choice=c, participation_override=overrides.get(c))
+        for c in dict.fromkeys(str(c) for c in raw_choices)
     ]
+    catalogue_ids = {car.id for car in ctx.app_data.catalogue}
+    not_chosen = [
+        a.choice
+        for a in alternatives
+        if (a.choice == "waiver" or a.choice in catalogue_ids)
+        and not chosen_by_employee(a.choice, ctx)
+    ]
+    if not_chosen:
+        # SPEC script: the employee chooses, never the model. Nothing is
+        # saved; the agent has to show the matching cars and ask.
+        return _reject(
+            {
+                "error": "NOT_CHOSEN_BY_EMPLOYEE",
+                "notChosen": not_chosen,
+                "message": (
+                    "העובד/ת לא בחר/ה את החלופות האלה בשיחה. יש להציג את הרכבים המתאימים "
+                    "(list_catalogue) ולשאול איזה מהם לבדוק. compare מקבל רק רכב שהעובד/ת "
+                    "כתב/ה את שם הדגם שלו, או waiver אם ביקש/ה ויתור"
+                ),
+            }
+        )
     candidate_state = ConversationState(
         profile=ctx.state.profile, current=ctx.state.current, alternatives=alternatives
     )
+    pending_choices, profile_escalated = _withheld_by_open_questions(ctx)
     try:
-        result = compute(candidate_state, ctx.app_data)
+        result = compute(
+            candidate_state,
+            ctx.app_data,
+            pending_choices=pending_choices,
+            profile_escalated=profile_escalated,
+        )
     except ApiError as exc:
         return _reject({"error": exc.code, "message": exc.message})
 
@@ -548,6 +850,7 @@ def _handle_compare(args: dict[str, Any], ctx: ToolContext) -> ToolResult:
                 {
                     "choice": a.choice,
                     "label": a.label,
+                    "status": a.status,
                     "eligible": a.eligible,
                     "reason": a.reason,
                     "netDisplay": a.net_display,
@@ -805,13 +1108,15 @@ TOOL_SPECS: list[ToolSpec] = [
         name="list_catalogue",
         description=(
             "List catalogue cars available to the employee (own group or lower; "
-            "family cars if includeFamily)."
+            "family cars if includeFamily; only cars that get the electric bonus if "
+            "electricOnly). Show the list and let the employee choose."
         ),
         parameters={
             "type": "object",
             "properties": {
                 "maxGroup": {"type": "string"},
                 "includeFamily": {"type": "boolean"},
+                "electricOnly": {"type": "boolean"},
             },
         },
     ),
@@ -831,10 +1136,12 @@ TOOL_SPECS: list[ToolSpec] = [
         name="compare",
         description=(
             "Compute the full comparison (today vs. the given alternatives). choices is a list "
-            "of catalogue CAR-xx ids or 'waiver', and only ones the employee chose in this "
+            "of catalogue CAR-xx ids (or catalogue model names) or 'waiver', and only ones the "
+            "employee chose in this "
             "conversation - never pick cars for them; if they named only a kind (electric, "
-            "family track), show the matching list_catalogue cars and ask. An empty list "
-            "computes today and reports the missing fields."
+            "family track), show the matching list_catalogue cars and ask. A car the employee "
+            "did not name by its model name is refused with NOT_CHOSEN_BY_EMPLOYEE. An empty "
+            "list computes today and reports the missing fields."
         ),
         parameters={
             "type": "object",

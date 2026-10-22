@@ -157,3 +157,36 @@ def test_profile_consistency_kept_conflict_is_mismatch() -> None:
     assert status == ProfileConsistency.MISMATCH
     assert occupation is not None
     assert occupation.name == "מפתח/ת תוכנה"
+
+
+def test_rep_confirmation_resolves_a_mismatch_but_not_a_missing_table_row(
+    occupations: list[Occupation],
+) -> None:
+    """X14: a rep-answered pair is consistent even against the table; an
+    occupation outside the table still has no row to check against."""
+    status, occupation = check_profile_consistency(
+        "א", "מנהל/ת מוצר", occupations, confirmed_by_rep=True
+    )
+    assert status == ProfileConsistency.CONSISTENT
+    assert occupation is not None and occupation.group == "ג"
+    assert check_profile_consistency("א", "שף/ית", occupations, confirmed_by_rep=True)[0] == (
+        ProfileConsistency.NOT_IN_TABLE
+    )
+    assert check_profile_consistency(None, "מנהל/ת מוצר", occupations, confirmed_by_rep=True)[
+        0
+    ] == ProfileConsistency.MISMATCH
+
+
+def test_a_regular_car_above_its_group_budget_is_not_offered_a14(
+    rules_config: RulesConfig,
+) -> None:
+    budget = rules_config.budgets["ג"]
+    at_budget = check_car_choice("ג", "ג", rules_config, company_cost=budget)
+    over = check_car_choice("ד", "ג", rules_config, company_cost=budget + 1)
+    assert isinstance(at_budget, Eligible)
+    assert isinstance(over, Ineligible)
+    assert over.reason == explain_he.CAR_OVER_BUDGET
+    # A higher group stays the reason when both apply.
+    higher = check_car_choice("ב", "ג", rules_config, company_cost=budget + 1)
+    assert isinstance(higher, Ineligible)
+    assert higher.reason == explain_he.CAR_GROUP_INELIGIBLE

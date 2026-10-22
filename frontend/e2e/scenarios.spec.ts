@@ -70,7 +70,7 @@ test('X15: an electric car today keeps its electric bonus in today\'s net', asyn
   await say(page, 'מעניין אותי MG4')
 
   await expect(columnHeader(page, 0)).toContainText('KONA EV (2026)')
-  await expect(cell(page, 'bonus', 0)).toHaveText('החזר חשמל 440 ₪ ברוטו (מגולם)')
+  await expect(cell(page, 'bonus', 0)).toHaveText('החזר חשמל 440 ₪ ברוטו')
   await expect(cell(page, 'net', 0)).toHaveText(shekel('11,816'))
   await expect(cell(page, 'net', 1)).toHaveText(shekel('12,045'))
   // Without today's bonus the diff would wrongly read +479.

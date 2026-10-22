@@ -4,9 +4,12 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import openpyxl
 import pytest
 
 from app.data.occupations import (
+    EXPECTED_HEADER,
+    OCCUPATIONS_SHEET_NAME,
     Occupation,
     OccupationsLoadError,
     load_occupations,
@@ -75,3 +78,20 @@ def test_every_form_belongs_to_exactly_one_occupation(occupations: list[Occupati
     for occupation in occupations:
         for form in occupation_name_forms(occupation.name):
             assert match_occupation_name(form, occupations) == occupation.name
+
+
+@pytest.mark.parametrize("amount", [None, 0])
+def test_waiver_without_a_maintenance_amount_fails_fast(
+    tmp_path: Path, amount: int | None
+) -> None:
+    """DATA-08: a waiver-allowed row must state its amount - never a silent ₪0."""
+    workbook = openpyxl.Workbook()
+    sheet = workbook.active
+    assert sheet is not None
+    sheet.title = OCCUPATIONS_SHEET_NAME
+    sheet.append(list(EXPECTED_HEADER))
+    sheet.append(["מפתח/ת תוכנה", "ב", "לא", "כן", amount])
+    path = tmp_path / "occupations.xlsx"
+    workbook.save(path)
+    with pytest.raises(OccupationsLoadError, match="maintenance"):
+        load_occupations(path)

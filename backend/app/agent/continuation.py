@@ -20,9 +20,8 @@ from app.agent.guard import check_output_text, extract_numbers, rules_grounded_n
 from app.agent.llm_factory import get_llm_provider
 from app.agent.llm_port import LLMError, LLMMessage
 from app.agent.orchestrator import _rows_to_llm_messages
-from app.agent.prompts import SYSTEM_PROMPT_HE
-from app.api.compute import compute
-from app.api.routers.conversations import _parse_state
+from app.agent.prompts import system_prompt_he
+from app.api.routers.conversations import _parse_state, compute_with_open_questions
 from app.app_data import AppData
 from app.domain.money import to_display
 from app.persistence.orm import RepQuestion
@@ -40,6 +39,7 @@ FALLBACK_TEMPLATE_TEXT = (
     "הנציג/ה השיב/ה והעדכון בוצע. ההשוואה המחושבת מחדש מופיעה כאן למעלה - "
     "אפשר לבדוק את הטבלה, ואם עדיין יש שאלה אני כאן."
 )
+PENDING_REP_TEXT = "ממתין לתשובת הנציג/ה על שאלה נוספת."
 
 
 def _format_answer_amount(raw: object) -> str:
@@ -49,9 +49,16 @@ def _format_answer_amount(raw: object) -> str:
         return str(raw)
 
 
-def _event_text(question: RepQuestion, state_dict: dict[str, object], app_data: AppData) -> str:
+def _event_text(
+    question: RepQuestion,
+    state_dict: dict[str, object],
+    app_data: AppData,
+    open_questions: list[RepQuestion],
+) -> str:
     state = _parse_state(state_dict)
-    result = compute(state, app_data)
+    # BR-11: another question may still be open; its scenario stays withheld
+    # here exactly as on the screen.
+    result = compute_with_open_questions(state, app_data, open_questions)
 
     if question.kind == "participation_amount":
         amount = _format_answer_amount((question.answer or {}).get("amount"))
@@ -69,6 +76,8 @@ def _event_text(question: RepQuestion, state_dict: dict[str, object], app_data: 
     for alt in result.alternatives:
         if alt.net_display is not None:
             base += f" {alt.label}: נטו {alt.net_display:,} ₪ (הפרש {alt.diff_display:+,d} ₪)."
+        elif alt.status == "pending_rep":
+            base += f" {alt.label or alt.choice}: {PENDING_REP_TEXT}"
         elif alt.reason:
             base += f" {alt.label or alt.choice}: {alt.reason}"
     return base
@@ -94,7 +103,9 @@ def attempt_continuation(
         conversation = conversations.require(conversation_id)
         question = rep_questions.require(question_id)
 
-        event_text = _event_text(question, conversation.state, app_data)
+        event_text = _event_text(
+            question, conversation.state, app_data, rep_questions.list_open(conversation_id)
+        )
         history_rows = messages_repo.list_for_conversation(conversation_id)
         llm_messages = _rows_to_llm_messages(history_rows)
         llm_messages.append(LLMMessage(role="user", content=event_text))
@@ -103,7 +114,9 @@ def attempt_continuation(
         final_text: str | None = None
         outcome = "reply"
         try:
-            response = llm.complete(system=SYSTEM_PROMPT_HE, messages=llm_messages, tools=[])
+            response = llm.complete(
+                system=system_prompt_he(app_data.rules), messages=llm_messages, tools=[]
+            )
             candidate = response.text or ""
             grounded = (
                 extract_numbers(event_text)
@@ -145,7 +158,14 @@ def attempt_continuation(
             content={"text": format_shekel_amounts(final_text)},
             continuation_for=question_id,
         )
-        conversations.set_pending_continuation(conversation_id, pending=False)
+        # Another answer may have arrived while this one held the lease (its
+        # own attempt then gave way); the flag stays set until it is resolved
+        # too, so the sweeper still owes it its follow-up. The attempt count
+        # is per question, so it starts again for that one.
+        still_owed = rep_questions.find_unresolved_answered(conversation_id) is not None
+        conversations.set_pending_continuation(
+            conversation_id, pending=still_owed, reset_attempts=True
+        )
         db.commit()
         return True
     except NotFoundError:

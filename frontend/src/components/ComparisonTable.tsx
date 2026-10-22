@@ -186,6 +186,9 @@ export function ComparisonTable({ conversation }: ComparisonTableProps) {
               ))}
             </ul>
           </>
+        ) : conversation.profileConsistency.status === 'mismatch' ||
+          conversation.profileConsistency.status === 'not_in_table' ? (
+          <p>{he.comparison.todayWaitsForGroup}</p>
         ) : (
           <p>{he.comparison.empty}</p>
         )}

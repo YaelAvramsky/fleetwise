@@ -99,7 +99,31 @@ def rules_grounded_numbers(rules: RulesConfig) -> set[Decimal]:
     return {Decimal(rules.familyTrack.childMaxAge)}
 
 
-def check_numeric_grounding(value: Decimal, employee_text: str) -> bool:
+# "אין עמלות", "ובלי בונוס", "ללא קרן השתלמות", "אין לי ילדים": a field the
+# employee says is zero in words. It grounds exactly that 0 - for the stored
+# value and for a reply that repeats it - and nothing else.
+_ZERO_FIELD_WORDS: dict[str, str] = {
+    "commissions": r"עמלות|עמלה",
+    "bonus": r"בונוס",
+    "study_fund_rate_percent": r"קרן\s+השתלמות|קה[\"״]ש",
+    "pension_rate_percent": r"פנסיה",
+    "children_up_to_max_age": r"ילדים",
+}
+_NONE_PREFIX = r"(?:אין(?:\s+לי)?|בלי|ללא)\s+"
+
+
+def fields_stated_as_none(text: str) -> set[str]:
+    return {
+        field
+        for field, words in _ZERO_FIELD_WORDS.items()
+        if re.search(_NONE_PREFIX + f"(?:{words})", text)
+    }
+
+
+def check_numeric_grounding(value: Decimal, employee_text: str, field: str | None = None) -> bool:
     """SEC-07(3): a numeric value the agent wants to write via
-    ``update_profile`` must appear in the employee's own messages."""
-    return abs(value) in extract_numbers(employee_text)
+    ``update_profile`` must appear in the employee's own messages - or be 0
+    for a field the employee said they do not have."""
+    if abs(value) in extract_numbers(employee_text):
+        return True
+    return value == 0 and field is not None and field in fields_stated_as_none(employee_text)

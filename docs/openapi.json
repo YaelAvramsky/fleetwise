@@ -1148,7 +1148,7 @@
           "alternatives"
         ],
         "title": "CompareRequest",
-        "description": "POST .../compare: replaces the alternative list wholesale (BR-16)."
+        "description": "POST .../compare: replaces the alternative list wholesale (BR-16). Each\nchoice may appear once. ``participationOverride`` is ignored on input: a\nstored rep answer stays with its choice (UIR-02)."
       },
       "ConversationResponse": {
         "properties": {
@@ -1469,7 +1469,7 @@
               "$ref": "#/components/schemas/VehicleKey"
             },
             "type": "array",
-            "maxItems": 50,
+            "maxItems": 199,
             "title": "Equivalentkeys"
           },
           "identificationSource": {
@@ -1544,7 +1544,7 @@
               "$ref": "#/components/schemas/VehicleKey"
             },
             "type": "array",
-            "maxItems": 50,
+            "maxItems": 199,
             "title": "Equivalentkeys"
           },
           "identificationSource": {
@@ -2575,6 +2575,10 @@
             "type": "array",
             "title": "Candidates"
           },
+          "candidateCount": {
+            "type": "integer",
+            "title": "Candidatecount"
+          },
           "distinguishingAttributes": {
             "items": {
               "type": "string"
@@ -2587,9 +2591,11 @@
         "required": [
           "status",
           "candidates",
+          "candidateCount",
           "distinguishingAttributes"
         ],
-        "title": "VehicleSearchResponse"
+        "title": "VehicleSearchResponse",
+        "description": "``status`` is decided over every matching row; ``candidates`` lists at\nmost ``MAX_SEARCH_CANDIDATES`` of them and ``candidateCount`` says how\nmany matched in all."
       }
     }
   }

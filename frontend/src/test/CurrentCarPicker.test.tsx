@@ -82,6 +82,7 @@ describe('CurrentCarPicker (DATA-11, UIE-05)', () => {
     const search = startSearch({
       status: 'ambiguous',
       candidates: ['00446', '00447', '00448', '00449', '00450', '00451'].map((c) => row(c)),
+      candidateCount: 6,
       distinguishingAttributes: ['listPrice', 'valueOfUse'],
     })
 
@@ -104,7 +105,7 @@ describe('CurrentCarPicker (DATA-11, UIE-05)', () => {
     const candidates = ['00296', '00575', '00646'].map((c) =>
       row(c, { manufacturerCode: '00413', commercialName: 'COROLLA CROSS', valueOfUse: 4070, listPrice: 182990 }),
     )
-    startSearch({ status: 'equivalent_candidates', candidates, distinguishingAttributes: [] })
+    startSearch({ status: 'equivalent_candidates', candidates, candidateCount: 3, distinguishingAttributes: [] })
 
     expect(
       await screen.findByText('נמצאו 3 רכבים תואמים; החישוב זהה לכולם (אותו שווי שימוש ואותו סוג הנעה).'),
@@ -128,9 +129,21 @@ describe('CurrentCarPicker (DATA-11, UIE-05)', () => {
     )
   })
 
+  it('a broad search shows the full match count and says the list is cut short', async () => {
+    renderPicker()
+    startSearch({
+      status: 'ambiguous',
+      candidates: ['00446', '00447'].map((c) => row(c)),
+      candidateCount: 1234,
+      distinguishingAttributes: ['listPrice'],
+    })
+    expect(await screen.findByText(/נמצאו 1234 רכבים תואמים/)).toBeInTheDocument()
+    expect(screen.getByText(/מוצגים 2 הראשונים מתוך 1234/)).toBeInTheDocument()
+  })
+
   it('a not-found search explains what to do and cannot be saved', async () => {
     renderPicker()
-    startSearch({ status: 'not_found', candidates: [], distinguishingAttributes: [] })
+    startSearch({ status: 'not_found', candidates: [], candidateCount: 0, distinguishingAttributes: [] })
     expect(await screen.findByText(/לא נמצא רכב תואם במאגר/)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'שמירת המצב היום' })).toBeDisabled()
   })

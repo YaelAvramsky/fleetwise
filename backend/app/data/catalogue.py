@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -111,17 +112,41 @@ def load_catalogue(path: str | Path) -> list[CatalogueCar]:
     return cars
 
 
+def _name_pattern(model_name: str) -> re.Pattern[str]:
+    # "ATTO 3" also matches "atto3" / "Atto-3"; never inside a longer Latin
+    # word or number ("EV3" is not in "KONA EV 3x").
+    parts = [re.escape(part) for part in model_name.casefold().split()]
+    return re.compile(r"(?<![a-z0-9])" + r"[\s-]*".join(parts) + r"(?![a-z0-9])")
+
+
+def cars_named_in(text: str, catalogue: list[CatalogueCar]) -> list[CatalogueCar]:
+    """The catalogue cars ``text`` names by model name, longest name first so
+    "COROLLA CROSS" is not also read as "COROLLA". A name is the only way a
+    person names a car here; a description ("the electric one") names none."""
+    remaining = text.casefold()
+    named: list[CatalogueCar] = []
+    for car in sorted(catalogue, key=lambda c: -len(c.model_name)):
+        pattern = _name_pattern(car.model_name)
+        if pattern.search(remaining):
+            named.append(car)
+            remaining = pattern.sub(" ", remaining)
+    return named
+
+
 def filter_catalogue_by_group(
     catalogue: list[CatalogueCar],
     group_order: list[str],
     *,
     max_group: str | None,
     include_family: bool,
+    budgets: dict[str, int],
 ) -> list[CatalogueCar]:
     """BR-02/04: only ``max_group`` or lower, plus the family-track cars when
-    the caller is in scope for them. Shared by the catalogue router and the
-    agent's ``list_catalogue`` tool, so the eligibility-adjacent filter rule
-    lives in exactly one place."""
+    the caller is in scope for them; A14: never a regular car above its own
+    group's budget. Shared by the catalogue router and the agent's
+    ``list_catalogue`` tool, so the eligibility-adjacent filter rule lives in
+    exactly one place. With no ``max_group`` (picking today's car) every car
+    is listed - today's car is whatever the employee has."""
     if max_group is None:
         return list(catalogue)
     allowed_index = group_order.index(max_group) if max_group in group_order else -1
@@ -129,6 +154,10 @@ def filter_catalogue_by_group(
     def _allowed(car: CatalogueCar) -> bool:
         if car.is_family_car:
             return include_family
-        return car.group in group_order and group_order.index(car.group) <= allowed_index
+        return (
+            car.group in group_order
+            and group_order.index(car.group) <= allowed_index
+            and car.company_cost <= budgets.get(car.group, 0)
+        )
 
     return [c for c in catalogue if _allowed(c)]

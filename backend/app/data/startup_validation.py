@@ -14,6 +14,7 @@ from dataclasses import dataclass
 
 from app.config.rules_schema import RulesConfig
 from app.data.catalogue import CatalogueCar
+from app.data.occupations import Occupation
 from app.data.vou_csv import VehicleNotFound, VouCsvIndex
 
 
@@ -64,14 +65,32 @@ def validate_group_budgets(catalogue: list[CatalogueCar], rules: RulesConfig) ->
 
 
 def validate_family_cars_present(catalogue: list[CatalogueCar], rules: RulesConfig) -> None:
+    """The family track is identified two ways - ``familyTrack.cars`` in the
+    rules and the catalogue's family group - so they must name the same cars,
+    or a car would get the family-gap share in one place and not another."""
     catalogue_ids = {car.id for car in catalogue}
     missing = [car_id for car_id in rules.familyTrack.cars if car_id not in catalogue_ids]
     if missing:
         raise StartupValidationError(f"familyTrack.cars not found in the catalogue: {missing}")
+    family_group_ids = {car.id for car in catalogue if car.is_family_car}
+    if family_group_ids != set(rules.familyTrack.cars):
+        raise StartupValidationError(
+            f"familyTrack.cars {sorted(rules.familyTrack.cars)} != the catalogue's family-group "
+            f"cars {sorted(family_group_ids)}"
+        )
+
+
+def validate_occupation_groups(occupations: list[Occupation], rules: RulesConfig) -> None:
+    """BR-13 compares a stated group with the occupation's group, so every
+    occupation group must be one the rules give a budget to."""
+    unknown = sorted({o.group for o in occupations} - set(rules.groupOrder))
+    if unknown:
+        raise StartupValidationError(f"Occupation group(s) not in groupOrder: {unknown}")
 
 
 def find_cars_over_budget(catalogue: list[CatalogueCar], rules: RulesConfig) -> list[DataWarning]:
-    """A14: flagged, not guessed - not offered as an alternative once this is read."""
+    """A14: flagged, not guessed. Such a car is also refused as an alternative
+    (``eligibility.check_car_choice``) and left out of catalogue listings."""
     warnings: list[DataWarning] = []
     for car in catalogue:
         if car.is_family_car:
@@ -94,6 +113,7 @@ def run_startup_validation(
     catalogue: list[CatalogueCar],
     vou_index: VouCsvIndex,
     rules: RulesConfig,
+    occupations: list[Occupation],
 ) -> list[DataWarning]:
     validate_catalogue_against_csv(
         catalogue,
@@ -103,4 +123,5 @@ def run_startup_validation(
     )
     validate_group_budgets(catalogue, rules)
     validate_family_cars_present(catalogue, rules)
+    validate_occupation_groups(occupations, rules)
     return find_cars_over_budget(catalogue, rules)

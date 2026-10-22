@@ -92,6 +92,14 @@ goes through the same validation, so it is not expected in practice.
 }
 ```
 
+`profileConsistency.status` is `consistent` also when the representative answered the conflict
+with this exact group/occupation pair (`profile.groupSource: "rep_answer"`), even if it differs
+from the table: the rep has the final word (BR-13, X14). The label stays only while that pair is
+unchanged. While a conflict is unresolved, every verdict is withheld; today's net is withheld too
+(`today: null`, `missingFields: []`) when today's car is a family-track car, because its gap share
+depends on the unconfirmed group's budget. A stored `group` outside `groupOrder` is reported in
+`missingFields` as `group`.
+
 `repContactRequired` reveals only *whether* the employee number is needed, never the number.
 `openQuestions[].scenario` is the question's target scenario, so the UI can mark which column is
 waiting on the representative (`null` for `free_text`).
@@ -218,6 +226,7 @@ saved, so an invalid value fails with 422 and nothing is persisted:
 | `VEHICLE_NOT_FOUND` | a `resolved_vehicle` key, or one of its `equivalentKeys`, is not in the CSV |
 | `EQUIVALENT_KEYS_DIFFER` | the `equivalentKeys` disagree with the main key on value of use or drive code |
 | `CATALOGUE_CAR_NOT_IN_CSV` | a catalogue car has no CSV row (defensive: startup validation already refuses such a catalogue) |
+| `UNKNOWN_GROUP` | `profile.group` is not in `groupOrder` (`details.allowed` lists the groups) |
 | `VALIDATION_ERROR` | the body is outside its schema or the input bounds |
 
 200 with the recomputed `ConversationResponse` on success, 404 `CONVERSATION_NOT_FOUND`, 409
@@ -228,7 +237,10 @@ saved, so an invalid value fails with 422 and nothing is persisted:
 Replaces the alternative list wholesale (BR-16: each entry is a catalogue `CAR-xx` id or the
 literal `"waiver"` — anything else is a 422 `UNKNOWN_CATALOGUE_CAR` or a schema-level 422 before it
 even reaches the engine). Body: `{ "alternatives": [{ "choice": "CAR-10", "participationOverride": null }, ...] }`.
-200 with the recomputed comparison, 404, 409 (same as PATCH).
+Each choice may appear once (a repeated choice is a 422 `VALIDATION_ERROR`). `participationOverride`
+is ignored on input: it exists only as a stored rep answer (UIR-02), which stays with its choice
+whenever that choice is submitted again, so a client cannot set a participation that would be shown
+as the representative's. 200 with the recomputed comparison, 404, 409 (same as PATCH).
 
 ### `POST /api/conversations/{id}/messages`
 
@@ -264,6 +276,23 @@ the database. When the kind needs representative identification
 sent later by `PUT .../rep-contact`, below). A question that is already open, or already created
 this turn, is never sent twice: `{"error": "ALREADY_ASKED"}`. An identifying kind is one open
 question per conversation; a `participation_amount` question is one per target scenario.
+
+The tools also refuse what the employee did not say, so a model that skips a question cannot fill
+the answer in itself (each error goes back to the model, never to the employee):
+
+| Tool | Refused with | When |
+|---|---|---|
+| `compare` (and `check_eligibility`'s keep-for-later) | `NOT_CHOSEN_BY_EMPLOYEE` + `notChosen` | a car the employee's own messages do not name by its catalogue model name ("ATTO 3", "atto3"), and that is not already in the saved alternatives (e.g. picked on the screen); `waiver` unless the employee asked for one. A kind of car ("something electric") names none: the agent lists the cars and asks. Nothing is saved |
+| `set_current_situation` | `NOT_STATED_BY_EMPLOYEE` | `catalogue_car` whose model or registration year the employee never wrote; `no_car` unless the employee said so ("אין לי רכב", or a bare "לא"/"אין" as the latest message) |
+| `set_current_situation` | `VEHICLE_NOT_RESOLVED` | a `resolved_vehicle` key that no `resolve_current_vehicle` search returned in this conversation (or whose year the employee never wrote) |
+| `update_profile`, `set_current_situation` | `rejected` field / `UNGROUNDED_AMOUNT` | an amount the employee never wrote. A 0 counts as written when the employee said they have none ("אין עמלות", "בלי בונוס", "ללא קרן השתלמות", "אין לי ילדים"), and the reply may then repeat that 0 |
+
+`list_catalogue` takes `electricOnly` (only cars whose CSV drive code gets the electric bonus — a
+plug-in never does) and marks each car `getsElectricBonus`. A `resolve_current_vehicle` search that
+names a catalogue model with that car's registration year keeps the CSV verdict as it is and adds
+`catalogueMatch` (the catalogue car and its key); saving that key stores the catalogue car, with its
+company cost and family-track rule. Nothing is saved by the hint alone, since the employee may have
+said the car is not the catalogue one.
 
 Two deterministic details of the tools: an `occupation` given to `update_profile` in one gender
 form ("מנהלת מוצר", "מנהל מוצר") is stored as the table's own name ("מנהל/ת מוצר"); any other
@@ -324,8 +353,13 @@ an already-found candidate set by exact match. Response:
   "candidates": [ { "regYear", "vehicleTypeCode", "manufacturerCode", "manufacturerName",
                      "modelCode", "modelDescription", "commercialName", "driveCode",
                      "listPrice", "valueOfUse" }, ... ],
+  "candidateCount": 2,                                          // how many rows matched in all
   "distinguishingAttributes": ["listPrice", "valueOfUse"] }   // only populated when "ambiguous"
 ```
+
+`status` is decided over every matching row, but `candidates` lists at most 200 of them (SEC-05:
+a broad search such as a single letter, or none at all, matches tens of thousands of rows);
+`candidateCount` is the full count. Text matching ignores case and repeated spaces.
 
 `equivalent_candidates` (Q5(i)) means several CSV rows remain but all agree on every
 calculation-relevant field (value of use and drive code) — the UI should present this as "several
@@ -399,6 +433,7 @@ follow-up then runs as a background task (sweeper-retried, PER-05).
 | 422 | `INVALID_ANSWER` | `answer` does not fit the kind's shape: an out-of-range or missing amount, a missing key field, an empty `free_text` note |
 | 422 | `VEHICLE_NOT_FOUND` | the vehicle key is not in the CSV |
 | 422 | `UNKNOWN_GROUP` / `UNKNOWN_OCCUPATION` | the group is not in `groupOrder`, or the occupation is not in the table |
+| 422 | `OCCUPATION_REQUIRED` | a `profile_consistency` answer has no `occupation` while the employee's stated occupation is not in the table (BR-13: only a table occupation settles that conflict) |
 | 422 | `INVALID_QUESTION_TARGET` | the answer cannot be applied where the question points, e.g. a participation for today's car after the employee removed that car |
 | 404 | `REP_QUESTION_NOT_FOUND` | no such question |
 | 404 | `CONVERSATION_NOT_FOUND` | the question's conversation no longer exists |

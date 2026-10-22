@@ -43,7 +43,7 @@ const REFERENCES: Reference[] = [
     cost: ['4,300 ₪ מתוך 4,500 ₪', '4,100 ₪ מתוך 4,500 ₪'],
     participation: ['300 ₪לפי מה שמסרת', '300 ₪ברירת מחדל מהקטלוג'],
     valueOfUse: ['4,070 ₪', '3,130 ₪'],
-    bonus: ['—', 'החזר חשמל 440 ₪ ברוטו (מגולם)'],
+    bonus: ['—', 'החזר חשמל 440 ₪ ברוטו'],
     familyShare: '—',
   },
   {
@@ -73,7 +73,7 @@ const REFERENCES: Reference[] = [
     cost: ['—', '3,550 ₪ מתוך 3,700 ₪'],
     participation: ['—', '250 ₪ברירת מחדל מהקטלוג'],
     valueOfUse: ['—', '2,430 ₪'],
-    bonus: ['אחזקת רכב 1,500 ₪ (חייבת במס)', 'החזר חשמל 473 ₪ ברוטו (מגולם)'],
+    bonus: ['אחזקת רכב 1,500 ₪', 'החזר חשמל 473 ₪ ברוטו'],
     familyShare: '—',
   },
   {
@@ -88,7 +88,7 @@ const REFERENCES: Reference[] = [
     cost: ['4,450 ₪ מתוך 4,500 ₪', '4,350 ₪ מתוך 4,500 ₪'],
     participation: ['400 ₪לפי מה שמסרת', '300 ₪ברירת מחדל מהקטלוג'],
     valueOfUse: ['4,790 ₪', '2,930 ₪'],
-    bonus: ['—', 'החזר חשמל 440 ₪ ברוטו (מגולם)'],
+    bonus: ['—', 'החזר חשמל 440 ₪ ברוטו'],
     familyShare: '—',
   },
   {
@@ -103,7 +103,7 @@ const REFERENCES: Reference[] = [
     cost: ['4,200 ₪ מתוך 4,500 ₪', '—'],
     participation: ['350 ₪לפי מה שמסרת', '—'],
     valueOfUse: ['4,570 ₪', '—'],
-    bonus: ['—', 'אחזקת רכב 2,000 ₪ (חייבת במס)'],
+    bonus: ['—', 'אחזקת רכב 2,000 ₪'],
     familyShare: '—',
   },
   {
@@ -118,7 +118,7 @@ const REFERENCES: Reference[] = [
     cost: ['5,000 ₪ מתוך 5,200 ₪', '5,100 ₪ מתוך 5,200 ₪'],
     participation: ['500 ₪לפי מה שמסרת', '500 ₪ברירת מחדל מהקטלוג'],
     valueOfUse: ['5,150 ₪', '4,150 ₪'],
-    bonus: ['—', 'החזר חשמל 473 ₪ ברוטו (מגולם)'],
+    bonus: ['—', 'החזר חשמל 473 ₪ ברוטו'],
     familyShare: '—',
   },
 ]
@@ -164,8 +164,8 @@ describe('ComparisonTable - states beyond the references', () => {
   it("X15: today's own electric bonus is visible and the diff is +229", () => {
     render(<ComparisonTable conversation={fixture('X15')} />)
     expect(cells('החזר חשמל / אחזקה')).toEqual([
-      'החזר חשמל 440 ₪ ברוטו (מגולם)',
-      'החזר חשמל 440 ₪ ברוטו (מגולם)',
+      'החזר חשמל 440 ₪ ברוטו',
+      'החזר חשמל 440 ₪ ברוטו',
     ])
     expect(cells('נטו משוער')).toEqual(['11,816 ₪', '12,045 ₪'])
     expect(cells('הפרש מול היום')[1]).toContain('+229 ₪')
@@ -205,6 +205,15 @@ describe('ComparisonTable - states beyond the references', () => {
     expect(screen.getByText('כדי לחשב את המצב היום חסרים:')).toBeInTheDocument()
     expect(screen.getByText('שכר בסיס')).toBeInTheDocument()
     expect(screen.getByText('המצב היום (רכב / ויתור / אין רכב)')).toBeInTheDocument()
+    expect(screen.queryByRole('table')).not.toBeInTheDocument()
+  })
+
+  it('explains why today waits when a family car depends on an unconfirmed group (BR-13)', () => {
+    const conversation = fixture('empty')
+    conversation.missingFields = []
+    conversation.profileConsistency = { status: 'mismatch', tableGroup: 'ג' }
+    render(<ComparisonTable conversation={conversation} />)
+    expect(screen.getByText(/החישוב יופיע אחרי שהקבוצה תאושר/)).toBeInTheDocument()
     expect(screen.queryByRole('table')).not.toBeInTheDocument()
   })
 

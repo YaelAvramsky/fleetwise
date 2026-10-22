@@ -5,12 +5,15 @@ from __future__ import annotations
 import pytest
 
 from app.config.rules_schema import RulesConfig
-from app.data.catalogue import CatalogueCar
+from app.data.catalogue import FAMILY_GROUP, CatalogueCar
+from app.data.occupations import Occupation
 from app.data.startup_validation import (
     StartupValidationError,
     find_cars_over_budget,
     run_startup_validation,
     validate_catalogue_against_csv,
+    validate_family_cars_present,
+    validate_occupation_groups,
 )
 from app.data.vou_csv import VouCsvIndex, VouRow
 
@@ -106,7 +109,42 @@ def test_real_data_has_no_cars_over_budget(
 
 
 def test_real_data_passes_full_startup_validation(
-    catalogue: list[CatalogueCar], vou_index: VouCsvIndex, rules_config: RulesConfig
+    catalogue: list[CatalogueCar],
+    vou_index: VouCsvIndex,
+    rules_config: RulesConfig,
+    occupations: list[Occupation],
 ) -> None:
-    warnings = run_startup_validation(catalogue, vou_index, rules_config)
+    warnings = run_startup_validation(catalogue, vou_index, rules_config, occupations)
     assert warnings == []
+
+
+def test_family_track_cars_must_match_the_catalogue_family_group(
+    catalogue: list[CatalogueCar], rules_config: RulesConfig
+) -> None:
+    validate_family_cars_present(catalogue, rules_config)
+    only_carnival = rules_config.model_copy(
+        update={"familyTrack": rules_config.familyTrack.model_copy(update={"cars": ["CAR-19"]})}
+    )
+    with pytest.raises(StartupValidationError, match="family-group"):
+        validate_family_cars_present(catalogue, only_carnival)
+    regular_car_as_family = rules_config.model_copy(
+        update={
+            "familyTrack": rules_config.familyTrack.model_copy(
+                update={"cars": ["CAR-19", "CAR-20", "CAR-01"]}
+            )
+        }
+    )
+    with pytest.raises(StartupValidationError, match="family-group"):
+        validate_family_cars_present(catalogue, regular_car_as_family)
+    assert {c.id for c in catalogue if c.group == FAMILY_GROUP} == {"CAR-19", "CAR-20"}
+
+
+def test_occupation_group_outside_group_order_fails_fast(
+    occupations: list[Occupation], rules_config: RulesConfig
+) -> None:
+    validate_occupation_groups(occupations, rules_config)
+    stray = Occupation(
+        name="x", group="ה", car_mandatory=False, waiver_allowed=True, maintenance_amount=1000
+    )
+    with pytest.raises(StartupValidationError, match="ה"):
+        validate_occupation_groups([*occupations, stray], rules_config)

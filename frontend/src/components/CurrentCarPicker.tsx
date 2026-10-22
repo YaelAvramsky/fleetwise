@@ -426,13 +426,23 @@ export function CurrentCarPicker({ current, todayLabel, catalogue, disabled, onS
               )}
               {result?.status === 'equivalent_candidates' && (
                 <div className="notice notice-ok">
-                  <p>{he.current.equivalent(result.candidates.length)}</p>
+                  <p>{he.current.equivalent(result.candidateCount)}</p>
                   <CandidateList rows={result.candidates} />
+                  {result.candidateCount > result.candidates.length && (
+                    <p className="field-hint">
+                      {he.current.truncated(result.candidates.length, result.candidateCount)}
+                    </p>
+                  )}
                 </div>
               )}
               {result?.status === 'ambiguous' && (
                 <div className="notice notice-warning">
-                  <p>{he.current.narrowTitle(result.candidates.length)}</p>
+                  <p>{he.current.narrowTitle(result.candidateCount)}</p>
+                  {result.candidateCount > result.candidates.length && (
+                    <p className="field-hint">
+                      {he.current.truncated(result.candidates.length, result.candidateCount)}
+                    </p>
+                  )}
                   <CandidateList rows={result.candidates.slice(0, 10)} />
                   <div className="inline-fields">
                     {narrowFields.includes('modelDescription') && (

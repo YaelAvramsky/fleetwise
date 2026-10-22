@@ -519,3 +519,156 @@ def test_groups_endpoint_lists_group_order_with_budgets(app_client: TestClient) 
         {"name": "ג", "budget": 4500},
         {"name": "ד", "budget": 5200},
     ]
+
+
+def _conversation_with_profile(
+    client: TestClient, profile: dict[str, object], alternatives: list[str]
+) -> str:
+    conv_id = client.post("/api/conversations").json()["id"]
+    client.patch(
+        f"/api/conversations/{conv_id}/profile",
+        json={"profile": {**NOA_PROFILE, **profile}, "current": NOA_CURRENT},
+    )
+    client.post(
+        f"/api/conversations/{conv_id}/compare",
+        json={"alternatives": [{"choice": c} for c in alternatives]},
+    )
+    return str(conv_id)
+
+
+def test_rep_confirming_the_stated_group_resolves_the_conflict(
+    client: TestClient, db_session: Session
+) -> None:
+    """X14: the rep keeps group א for an occupation the table puts in ג. That
+    answer settles BR-13 - verdicts are computed for group א - instead of
+    leaving every alternative withheld for good."""
+    conv_id = _conversation_with_profile(client, {"group": "א"}, ["CAR-04", "CAR-10"])
+    before = client.get(f"/api/conversations/{conv_id}").json()
+    assert before["profileConsistency"]["status"] == "mismatch"
+    question_id = _create_question(
+        db_session,
+        conversation_id=conv_id,
+        kind="profile_consistency",
+        target={"scenario": "profile", "field": "group_occupation"},
+    )
+
+    response = client.post(
+        f"/api/rep/questions/{question_id}/answer",
+        json={"kind": "profile_consistency", "answer": {"group": "א"}},
+        headers=REP_HEADERS,
+    )
+    assert response.status_code == 200
+
+    after = client.get(f"/api/conversations/{conv_id}").json()
+    assert after["profile"]["groupSource"] == "rep_answer"
+    assert after["profileConsistency"] == {"status": "consistent", "tableGroup": "ג"}
+    leon, atto = after["alternativeResults"]
+    assert (leon["status"], leon["eligible"]) == ("ok", True)
+    assert leon["netDisplay"] is not None
+    assert (atto["status"], atto["eligible"], atto["netDisplay"]) == ("ineligible", False, None)
+
+    # The confirmation covers only that pair: the employee changing the group
+    # brings the table check back.
+    changed = client.patch(
+        f"/api/conversations/{conv_id}/profile", json={"profile": {"group": "ב"}}
+    ).json()
+    assert changed["profile"]["groupSource"] == "employee"
+    assert changed["profileConsistency"]["status"] == "mismatch"
+
+
+def test_occupation_not_in_table_needs_a_table_occupation_from_the_rep(
+    client: TestClient, db_session: Session
+) -> None:
+    conv_id = _conversation_with_profile(client, {"occupation": "שף/ית"}, ["CAR-10"])
+    before = client.get(f"/api/conversations/{conv_id}").json()
+    assert before["profileConsistency"]["status"] == "not_in_table"
+    question_id = _create_question(
+        db_session,
+        conversation_id=conv_id,
+        kind="profile_consistency",
+        target={"scenario": "profile", "field": "group_occupation"},
+    )
+
+    group_only = client.post(
+        f"/api/rep/questions/{question_id}/answer",
+        json={"kind": "profile_consistency", "answer": {"group": "ג"}},
+        headers=REP_HEADERS,
+    )
+    assert group_only.status_code == 422
+    assert group_only.json()["error"]["code"] == "OCCUPATION_REQUIRED"
+
+    with_occupation = client.post(
+        f"/api/rep/questions/{question_id}/answer",
+        json={"kind": "profile_consistency", "answer": {"group": "ג", "occupation": "מנהל/ת מוצר"}},
+        headers=REP_HEADERS,
+    )
+    assert with_occupation.status_code == 200
+    after = client.get(f"/api/conversations/{conv_id}").json()
+    assert after["alternativeResults"][0]["netDisplay"] == 11693
+
+
+def test_follow_up_withholds_a_scenario_whose_question_is_still_open(
+    client: TestClient, db_session: Session
+) -> None:
+    """BR-11: two disputed cars, one answered. The follow-up states the
+    answered car's recomputed net but not the other's, which the screen still
+    withholds."""
+    conv_id = _conversation_with_profile(client, {}, ["CAR-10", "CAR-11"])
+    atto_question = _create_question(
+        db_session,
+        conversation_id=conv_id,
+        kind="participation_amount",
+        target={"scenario": "alt:CAR-10", "field": "participation"},
+    )
+    _create_question(
+        db_session,
+        conversation_id=conv_id,
+        kind="participation_amount",
+        target={"scenario": "alt:CAR-11", "field": "participation"},
+    )
+
+    response = client.post(
+        f"/api/rep/questions/{atto_question}/answer",
+        json={"kind": "participation_amount", "answer": {"amount": "350"}},
+        headers=REP_HEADERS,
+    )
+    assert response.status_code == 200
+
+    after = client.get(f"/api/conversations/{conv_id}").json()
+    atto, ev3 = after["alternativeResults"]
+    assert (atto["status"], atto["netDisplay"]) == ("ok", 11643)
+    assert (ev3["status"], ev3["netDisplay"]) == ("pending_rep", None)
+    follow_up_events = [
+        m["content"]["text"]
+        for m in after["messages"]
+        if m["role"] == "event" and m["content"].get("type") != "rep_answer"
+    ]
+    assert len(follow_up_events) == 1
+    assert "ATTO 3 (2025): נטו 11,643 ₪" in follow_up_events[0]
+    assert "EV3 (2025): ממתין לתשובת הנציג/ה" in follow_up_events[0]
+    assert "EV3 (2025): נטו" not in follow_up_events[0]
+
+
+def test_resubmitting_alternatives_keeps_the_rep_participation(
+    client: TestClient, db_session: Session
+) -> None:
+    conv_id = _conversation_with_profile(client, {}, ["CAR-10"])
+    question_id = _create_question(
+        db_session,
+        conversation_id=conv_id,
+        kind="participation_amount",
+        target={"scenario": "alt:CAR-10", "field": "participation"},
+    )
+    client.post(
+        f"/api/rep/questions/{question_id}/answer",
+        json={"kind": "participation_amount", "answer": {"amount": "350"}},
+        headers=REP_HEADERS,
+    )
+
+    body = client.post(
+        f"/api/conversations/{conv_id}/compare",
+        json={"alternatives": [{"choice": "CAR-10", "participationOverride": "0"}]},
+    ).json()
+    alt = body["alternativeResults"][0]
+    assert alt["facts"]["participation"] == 350
+    assert alt["facts"]["participationSource"] == "rep_answer"

@@ -224,3 +224,70 @@ def test_patch_profile_on_unknown_conversation_is_404(client: TestClient) -> Non
         json={"profile": NOA_PROFILE},
     )
     assert response.status_code == 404
+
+
+def test_unknown_group_is_refused_and_nothing_is_saved(client: TestClient) -> None:
+    conv_id = _create(client)
+    response = client.patch(
+        f"/api/conversations/{conv_id}/profile", json={"profile": {"group": "קבוצה ג"}}
+    )
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "UNKNOWN_GROUP"
+    assert client.get(f"/api/conversations/{conv_id}").json()["profile"]["group"] is None
+
+
+def test_compare_ignores_a_client_sent_participation_override(client: TestClient) -> None:
+    """UIR-02: only a stored rep answer may replace the catalogue participation;
+    an employee-side request cannot plant one labelled as the rep's."""
+    conv_id = _create(client)
+    client.patch(
+        f"/api/conversations/{conv_id}/profile",
+        json={"profile": NOA_PROFILE, "current": NOA_CURRENT},
+    )
+    body = client.post(
+        f"/api/conversations/{conv_id}/compare",
+        json={"alternatives": [{"choice": "CAR-10", "participationOverride": "0"}]},
+    ).json()
+    assert body["alternatives"] == [{"choice": "CAR-10", "participationOverride": None}]
+    alt = body["alternativeResults"][0]
+    assert alt["facts"]["participation"] == 300
+    assert alt["facts"]["participationSource"] == "catalogue_default"
+    assert alt["netDisplay"] == 11693
+
+
+def test_compare_refuses_a_repeated_choice(client: TestClient) -> None:
+    conv_id = _create(client)
+    response = client.post(
+        f"/api/conversations/{conv_id}/compare",
+        json={"alternatives": [{"choice": "CAR-10"}, {"choice": "CAR-10"}]},
+    )
+    assert response.status_code == 422
+
+
+def test_family_car_today_is_withheld_while_the_group_is_unconfirmed(
+    client: TestClient,
+) -> None:
+    """BR-13: a family car's share today is a gap over the group budget, so
+    today's net waits for the group too - and nothing crashes."""
+    conv_id = _create(client)
+    body = client.patch(
+        f"/api/conversations/{conv_id}/profile",
+        json={
+            "profile": {**NOA_PROFILE, "group": "ב", "children_up_to_max_age": 5},
+            "current": {**NOA_CURRENT, "car_id": "CAR-19", "participation": "500"},
+        },
+    ).json()
+    assert body["profileConsistency"] == {"status": "mismatch", "tableGroup": "ג"}
+    assert body["missingFields"] == []
+    assert body["today"] is None
+
+    compared = client.post(
+        f"/api/conversations/{conv_id}/compare", json={"alternatives": [{"choice": "CAR-10"}]}
+    ).json()
+    alt = compared["alternativeResults"][0]
+    assert (alt["status"], alt["eligible"], alt["netDisplay"]) == ("missing", None, None)
+
+    fixed = client.patch(
+        f"/api/conversations/{conv_id}/profile", json={"profile": {"group": "ג"}}
+    ).json()
+    assert fixed["today"]["breakdown"]["familyShare"]["display"] == 750

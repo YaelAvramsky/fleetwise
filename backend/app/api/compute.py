@@ -19,6 +19,7 @@ from app.api.state_schemas import (
     CurrentResolvedVehicle,
     CurrentSituation,
     CurrentWaiver,
+    ProfileState,
 )
 from app.app_data import AppData
 from app.data.catalogue import CatalogueCar
@@ -269,6 +270,20 @@ def _build_today_scenario(current: CurrentSituation, app_data: AppData) -> Scena
     raise TypeError(f"Unknown current-situation kind: {current!r}")
 
 
+def profile_consistency(
+    profile: ProfileState, app_data: AppData
+) -> tuple[ProfileConsistency, Occupation | None]:
+    """BR-13 for a stored profile: a group/occupation pair the representative
+    answered (``group_source == "rep_answer"``, kept only while that pair is
+    unchanged) counts as resolved."""
+    return elig.check_profile_consistency(
+        profile.group,
+        profile.occupation,
+        app_data.occupations,
+        confirmed_by_rep=profile.group_source == "rep_answer",
+    )
+
+
 def _family_track_in_scope(state: ConversationState, rules_family_cars: list[str]) -> bool:
     if isinstance(state.current, CurrentCatalogueCar) and state.current.car_id in rules_family_cars:
         return True
@@ -301,11 +316,13 @@ def compute(
     ):
         if getattr(profile, field_name) is None:
             missing.append(field_name)
+    if profile.group is not None and profile.group not in rules.groupOrder:
+        # Writes refuse an unknown group (UNKNOWN_GROUP); a stored one is
+        # asked again rather than reaching a budget lookup.
+        missing.append("group")
 
     occupation = _occupation_by_name(profile.occupation, app_data.occupations)
-    consistency, table_occupation = elig.check_profile_consistency(
-        profile.group, profile.occupation, app_data.occupations
-    )
+    consistency, table_occupation = profile_consistency(profile, app_data)
     table_group = table_occupation.group if table_occupation is not None else None
     group_budget = rules.budgets.get(profile.group) if profile.group is not None else None
     family_track_eligible = (
@@ -366,6 +383,36 @@ def compute(
     unresolved_status: AlternativeStatus = "pending_rep" if profile_escalated else "missing"
     eligible_drive_codes = rules.electric.eligibleDriveCodes
 
+    if (
+        blocked_by_consistency
+        and isinstance(today_scenario, CarScenario)
+        and today_scenario.is_family_car
+    ):
+        # BR-13: a family car's share today is a gap over the group budget, so
+        # today's net depends on the very group that is still unconfirmed.
+        return ComputeResult(
+            missing=[],
+            profile_consistency=consistency,
+            profile_consistency_table_group=table_group,
+            today_net_display=None,
+            alternatives=[
+                AlternativeOutcome(
+                    choice=alt.choice,
+                    label=None,
+                    eligible=None,
+                    reason=PROFILE_INCONSISTENT_REASON,
+                    net_display=None,
+                    diff_display=None,
+                    explanation=None,
+                    status=unresolved_status,
+                )
+                for alt in state.alternatives
+            ],
+            comparison=None,
+            group_budget=group_budget,
+            family_track_eligible=family_track_eligible,
+        )
+
     alt_pairs: list[tuple[Scenario, EligibilityResult]] = []
     alt_meta: list[tuple[str, str | None]] = []  # (choice, error_code)
     for alt in state.alternatives:
@@ -404,7 +451,9 @@ def compute(
                     employee_profile.children_up_to_max_age, rules
                 )
             else:
-                eligibility_result = elig.check_car_choice(employee_profile.group, car.group, rules)
+                eligibility_result = elig.check_car_choice(
+                    employee_profile.group, car.group, rules, company_cost=car.company_cost
+                )
 
             participation = alt.participation_override
             source = "rep_answer" if participation is not None else "catalogue_default"

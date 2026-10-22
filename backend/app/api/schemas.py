@@ -10,7 +10,7 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.api.compute import ScenarioFacts
 from app.api.state_schemas import (
@@ -195,11 +195,21 @@ class ProfilePatchRequest(BaseModel):
 
 
 class CompareRequest(BaseModel):
-    """POST .../compare: replaces the alternative list wholesale (BR-16)."""
+    """POST .../compare: replaces the alternative list wholesale (BR-16). Each
+    choice may appear once. ``participationOverride`` is ignored on input: a
+    stored rep answer stays with its choice (UIR-02)."""
 
     model_config = ConfigDict(extra="forbid")
 
     alternatives: list[AlternativeChoice] = Field(max_length=MAX_ALTERNATIVES)
+
+    @field_validator("alternatives")
+    @classmethod
+    def _choices_are_unique(cls, alternatives: list[AlternativeChoice]) -> list[AlternativeChoice]:
+        choices = [a.choice for a in alternatives]
+        if len(choices) != len(set(choices)):
+            raise ValueError("each alternative may be chosen once")
+        return alternatives
 
 
 class RepContactRequest(BaseModel):
@@ -245,8 +255,13 @@ class VehicleRowResponse(BaseModel):
 
 
 class VehicleSearchResponse(BaseModel):
+    """``status`` is decided over every matching row; ``candidates`` lists at
+    most ``MAX_SEARCH_CANDIDATES`` of them and ``candidateCount`` says how
+    many matched in all."""
+
     status: Literal["resolved", "equivalent_candidates", "ambiguous", "not_found"]
     candidates: list[VehicleRowResponse]
+    candidateCount: int
     distinguishingAttributes: list[str]
 
 

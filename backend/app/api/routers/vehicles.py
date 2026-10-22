@@ -7,6 +7,7 @@ from fastapi import APIRouter, Depends, Query
 from app.api.deps import get_app_data
 from app.api.errors import not_found
 from app.api.schemas import VehicleRowResponse, VehicleSearchResponse
+from app.api.state_schemas import MAX_SEARCH_CANDIDATES
 from app.app_data import AppData
 from app.data.vehicle_resolution import (
     AmbiguousVehicle,
@@ -88,24 +89,32 @@ def search(
         value_of_use=valueOfUse,
     )
     resolution = resolve_candidates(candidates)
+    # SEC-05: a broad search (or none at all) matches tens of thousands of
+    # rows; the verdict above already covers all of them, the list does not.
+    listed = [_row_response(r) for r in candidates[:MAX_SEARCH_CANDIDATES]]
 
     if isinstance(resolution, ResolvedVehicle):
         return VehicleSearchResponse(
             status="resolved",
             candidates=[_row_response(resolution.row)],
+            candidateCount=1,
             distinguishingAttributes=[],
         )
     if isinstance(resolution, EquivalentCandidates):
         return VehicleSearchResponse(
             status="equivalent_candidates",
-            candidates=[_row_response(r) for r in resolution.candidates],
+            candidates=listed,
+            candidateCount=len(candidates),
             distinguishingAttributes=[],
         )
     if isinstance(resolution, AmbiguousVehicle):
         return VehicleSearchResponse(
             status="ambiguous",
-            candidates=[_row_response(r) for r in resolution.candidates],
+            candidates=listed,
+            candidateCount=len(candidates),
             distinguishingAttributes=resolution.distinguishing_attributes,
         )
     assert isinstance(resolution, VehicleNotFoundResult)
-    return VehicleSearchResponse(status="not_found", candidates=[], distinguishingAttributes=[])
+    return VehicleSearchResponse(
+        status="not_found", candidates=[], candidateCount=0, distinguishingAttributes=[]
+    )

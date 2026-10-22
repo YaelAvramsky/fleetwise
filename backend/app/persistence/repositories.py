@@ -145,9 +145,16 @@ class ConversationRepository:
         return self._session.execute(stmt).first() is not None
 
     def set_pending_continuation(
-        self, conversation_id: uuid.UUID, *, pending: bool, increment_attempts: bool = False
+        self,
+        conversation_id: uuid.UUID,
+        *,
+        pending: bool,
+        increment_attempts: bool = False,
+        reset_attempts: bool = False,
     ) -> None:
         values: dict[str, Any] = {"pending_continuation": pending}
+        if reset_attempts:
+            values["continuation_attempts"] = 0
         stmt = update(Conversation).where(Conversation.id == conversation_id)
         if increment_attempts:
             stmt = stmt.values(

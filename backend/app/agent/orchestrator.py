@@ -18,16 +18,22 @@ from time import monotonic
 from sqlalchemy.orm import Session
 
 from app.agent.amount_format import format_shekel_amounts
-from app.agent.guard import check_output_text, extract_numbers, rules_grounded_numbers
+from app.agent.guard import (
+    check_output_text,
+    extract_numbers,
+    fields_stated_as_none,
+    rules_grounded_numbers,
+)
 from app.agent.llm_factory import get_llm_provider
 from app.agent.llm_port import LLMError, LLMMessage, LLMPort, LLMResponse, ToolCall
-from app.agent.prompts import SYSTEM_PROMPT_HE
+from app.agent.prompts import system_prompt_he
 from app.agent.redaction import redact
 from app.agent.tools import (
     TOOL_SPECS,
     ToolContext,
     execute_tool,
     failed_vehicle_search_from_history,
+    vehicle_keys_from_history,
 )
 from app.api.state_schemas import ConversationState
 from app.app_data import AppData
@@ -130,18 +136,22 @@ def _tool_context(
     app_data: AppData,
     conversation_state: ConversationState,
     rep_contact: dict[str, object] | None,
+    latest_employee_text: str = "",
 ) -> ToolContext:
     ctx = ToolContext(
         app_data=app_data,
         state=conversation_state,
         employee_text=_employee_text(history_rows),
+        latest_employee_text=latest_employee_text,
         rep_contact=rep_contact,
         open_questions=[
             (q.kind, (q.target or {}).get("scenario"))
             for q in RepQuestionRepository(db).list_open(conversation_id)
         ],
     )
-    failed_search = failed_vehicle_search_from_history([(r.role, r.content) for r in history_rows])
+    records = [(r.role, r.content) for r in history_rows]
+    ctx.seen_vehicle_keys = vehicle_keys_from_history(records)
+    failed_search = failed_vehicle_search_from_history(records)
     if failed_search is not None:
         ctx.blocked_evidence["vehicle_identification"] = True
         ctx.failed_vehicle_search = failed_search
@@ -227,6 +237,7 @@ def run_turn(
     (``[{"kind", "target", "context", "question_text"}, ...]``) - the caller
     persists both in the same transaction that releases the turn lease."""
     llm: LLMPort = get_llm_provider(app_data)
+    system_prompt = system_prompt_he(app_data.rules)
     messages_repo = MessageRepository(db)
 
     redacted_text = redact(employee_text_raw)
@@ -241,6 +252,7 @@ def run_turn(
         app_data=app_data,
         conversation_state=conversation_state,
         rep_contact=rep_contact,
+        latest_employee_text=redacted_text,
     )
 
     started = monotonic()
@@ -255,7 +267,7 @@ def run_turn(
         nonlocal llm_calls
         llm_calls += 1
         try:
-            return llm.complete(system=SYSTEM_PROMPT_HE, messages=llm_messages, tools=TOOL_SPECS)
+            return llm.complete(system=system_prompt, messages=llm_messages, tools=TOOL_SPECS)
         except LLMError as exc:
             _log_llm_error(conversation_id, exc)
             raise
@@ -367,4 +379,8 @@ def _grounded_numbers_from_messages(llm_messages: list[LLMMessage]) -> set[Decim
     tool result - never the model's own prior free text (that would let a
     fabricated number "launder" itself by being repeated)."""
     fragments = [m.content or "" for m in llm_messages if m.role in ("user", "tool")]
-    return extract_numbers("\n".join(fragments))
+    grounded = extract_numbers("\n".join(fragments))
+    employee_text = "\n".join(m.content or "" for m in llm_messages if m.role == "user")
+    if fields_stated_as_none(employee_text):
+        grounded.add(Decimal(0))
+    return grounded
