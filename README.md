@@ -202,7 +202,10 @@ lacks (`PLAN.md` §6.2 A4–A6):
 Every amount the engine uses comes from this file. `backend/tests/unit/test_no_business_literals.py`
 fails the build if a business number is hardcoded in `backend/app/domain/`. Changing a budget, a
 bracket or the electric method (`gross_up` or `gross`) needs no code change, only a backend
-restart.
+restart. The same holds for the flags `waiver.maintenanceIsTaxable`,
+`waiver.maintenanceIsPensionable`, `netMethod.participation.reducesValueOfUse` (the supplied values
+are `true`, `false`, `false`) and `familyTrack.childMaxAge`, which also sets the age the agent asks
+about.
 
 ### Swapping the data for a pilot
 
@@ -218,14 +221,16 @@ Startup validates the data and stops with a message naming the file, sheet, row 
 
 - the JSON is invalid or breaks the schema;
 - a sheet or header changed, or a row is malformed;
-- the CSV has the wrong column count or no rows;
+- the CSV has the wrong column count, no rows, or two rows with the same lookup key;
 - a catalogue car has no CSV row for its key, or its value of use differs from the CSV;
-- a car's group has no budget;
-- a family-track car is missing from the catalogue.
+- a car's group, or an occupation's group, is not in the rules' budgets;
+- an occupation allows a waiver but has no maintenance amount;
+- `familyTrack.cars` does not name exactly the catalogue's `משפחתי` cars.
 
 A regular car that costs more than its group budget is only a warning, because the rules do not
-say who pays that gap. The warning is listed in `GET /api/health`, and the car is not offered as
-an alternative.
+say who pays that gap. The warning is listed in `GET /api/health`; the car is left out of the
+alternatives listing and refused as an alternative with that reason (it can still be picked as
+today's car).
 
 The automated tests assert the supplied sample data (the six reference employees, the 20-car
 catalogue, the 77,988-row CSV). Run the gate without these overrides. With pilot data, the golden

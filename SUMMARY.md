@@ -28,12 +28,16 @@
 
 - **ה-`scripted` הוא כלי הדגמה ובדיקה**: הוא מבין ניסוחים קבועים בלבד (ב-README יש ניסוחים שנבדקו). הבנה של טקסט חופשי דורשת ספק חי.
 - **ספקים חיים נבדקו חלקית**: Gemini נבדק בקריאות אמיתיות. קריאות הכלים, הטיפול בשגיאת מכסה (429) והחתימות של Gemini 3 עבדו, אבל השיחה החיה לא הגיעה למספרי E-001: המודל חיפש את הרכב במאגר במקום בקטלוג, ומכסת החינם נגמרה. OpenRouter ו-Groq נבדקו רק מול HTTP מדומה. Anthropic לא נקרא ישירות. דרך שירות תואם OpenAI (`openai_compatible`, מודל `claude-sonnet-5-5`) שלושה תורות בשיחה ידנית הושלמו עם קריאות כלים אמיתיות ובלי הפרות guard. בתור הרביעי קריאה אחת עברה את מגבלת 20 השניות. מול שירות איטי יש להעלות את `LLM_TIMEOUT_SECONDS` ואת `TURN_LEASE_SECONDS` יחד.
+- **חמישה תרחישים חיים** (`openai_compatible`, מודל `gpt-6-sol`, 2026-10-22): בקשה עמומה ("חשמלי"), בלי רכב היום, בחירה מקבוצה נמוכה, שינוי דעה, ותשובה עמומה ("הזול ביותר"). אחרי התיקונים ארבעה הגיעו לחישוב מלא במספרי המנוע (E-001 בדיוק: 11,032 → 11,693, +661), ובחמישי הבוט ביקש לבחור דגם בשמו. אף רכב לא הושווה בלי שהעובד/ת נקב/ה בשמו. זמני תור: 6-105 שניות, ולכן הורץ עם `LLM_TIMEOUT_SECONDS=60`.
+- **בחירת רכב בצ׳אט היא לפי שם הדגם בקטלוג** (ATTO 3, atto3). שם בעברית ("אטו 3"), מספר ברשימה ("השני") או "כן" להצעה של הבוט לא נחשבים בחירה, והבוט מבקש את שם הדגם. בבוררי המסך אין מגבלה כזו.
+- **מספרים במילים** ("ילד אחד") לא נקלטים, והבוט שואל שוב. "אין עמלות" נקלט כ-0.
+- **"אין רכב"** מזוהה לפי ניסוח ("אין לי רכב", "בלי רכב", או "לא"/"אין" כתשובה). זו היוריסטיקה.
+- **טענת "נרשם"**: הנחיה למודל בלבד, לא נאכפת בקוד. ה-guard בודק מספרים ופסיקות זכאות, לא טענות על שמירה.
 - **זמן תגובה לא נמדד בתנאים תקינים**: המדידה היחידה (Gemini, מכסת חינם) הייתה בעיקר שגיאות מכסה. צריך מדידה חוזרת עם חשבון בתשלום.
 - **בדיקות הדפדפן**: Chromium בלבד, עם הספק הלא-מקוון בלבד. axe מוצא רק הפרות שניתנות לזיהוי אוטומטי, ולא נעשתה בדיקה עם קורא מסך.
 - **הרשאת נציג**: קוד משותף אחד, בלי זהות לכל נציג/ה ובלי תיעוד מי ענה. אין אפשרות לבטל שאלה או לענות "אין מידע" מלבד תשובה חופשית.
 - **הערת הנציג/ה נשלחת למודל השפה**: אין אכיפה בקוד שהיא לא תכיל פרטים מזהים.
 - **מגבלת גודל הבקשה** בודקת רק `Content-Length`. בפיילוט יש לאכוף אותה גם ב-reverse proxy.
-- **כלי ה-`compare` של הסוכן** עדיין מחזיר למודל את הנטו לפי ברירת המחדל של חלופה שהנציג/ה טרם ענה/תה עליה. המסך וה-API מסתירים אותו, וה-guard מאפשר רק מספרים מתוצאות הכלים. בשלב 10 תוקן באג קשור: אחרי תשובת נציג, שאלה חוזרת על אותו רכב בצ׳אט מחקה את התשובה. עכשיו התשובה נשמרת, ונוספה בדיקת רגרסיה.
 - **העלאת תלוש או חוזה** (אופציונלית ב-SPEC) לא מומשה.
 - **רכב רגיל שעולה יותר מתקציב הקבוצה**: הכללים לא מגדירים מי משלם את הפער, ולכן המערכת מזהירה ולא מציעה את הרכב.
 - **רשימת הקבוצות בעריכת הפרופיל** נגזרת מטבלת העיסוקים, ולא מ-`GET /api/groups`.
@@ -76,12 +80,16 @@
 
 - **`scripted` is a demo and test tool**: it understands fixed phrasings only (tested phrasings are in the README). Free-text understanding needs a live provider.
 - **Live providers are partly verified**: Gemini was called for real. Tool calls, quota (429) handling and Gemini 3 thought signatures worked, but the live conversation did not reach the E-001 numbers: the model searched the CSV instead of the catalogue, and the free-tier quota ran out. OpenRouter and Groq are tested against mocked HTTP only. Anthropic was never called directly. Through an OpenAI-compatible endpoint (`openai_compatible`, model `claude-sonnet-5-5`), three turns of a manual conversation completed with real tool calls and no guard violations; on the fourth, one call exceeded the 20-second limit. Behind a slow endpoint, raise `LLM_TIMEOUT_SECONDS` and `TURN_LEASE_SECONDS` together.
+- **Five live scenarios** (`openai_compatible`, model `gpt-6-sol`, 2026-10-22): a vague request ("electric"), no car today, a lower-group choice, a change of mind, and an ambiguous answer ("the cheapest"). After the fixes, four reached a full engine-computed comparison (E-001 exactly: 11,032 → 11,693, +661); in the fifth the bot asked the employee to choose a model by name. No car was compared without the employee naming it. Turns took 6-105 s, so the run used `LLM_TIMEOUT_SECONDS=60`.
+- **Choosing a car in chat means writing its catalogue model name** (ATTO 3, atto3). A Hebrew transliteration ("אטו 3"), a list position ("the second") or "yes" to the bot's suggestion is not a choice, and the bot asks for the model name. The screen's pickers have no such limit.
+- **Numbers in words** ("ילד אחד") are not accepted and are asked again. "אין עמלות" is accepted as 0.
+- **"No car today"** is recognised by phrasing ("אין לי רכב", "בלי רכב", or a bare "לא"/"אין" answer). This is a heuristic.
+- **A claim that something was "recorded"** is forbidden by the prompt only, not enforced in code. The guard checks numbers and eligibility verdicts, not claims about saving.
 - **Latency was not measured under healthy conditions**: the only live measurement (Gemini free tier) was mostly quota errors. It needs a re-run on a paid account.
 - **Browser tests**: Chromium only, with the offline provider only. axe finds only automatically detectable violations, and no screen-reader test was done.
 - **Representative access** is one shared code: no per-rep identity and no record of who answered. A question cannot be cancelled or answered "no information" except by a free-text reply.
 - **The representative's note is sent to the LLM**; nothing in code stops it from containing identifying details.
 - **The body-size cap checks `Content-Length` only**; a pilot should enforce it at the reverse proxy too.
-- **The agent's `compare` tool** still returns to the model the catalogue-default net of an alternative whose participation is awaiting the representative. The screen and the API withhold it, and the guard only allows numbers from tool results. A related bug was fixed in Phase 10: after a representative answered, asking about the same car again in chat erased the answer. The answer is now kept, with a regression test.
 - **Payslip or contract upload** (optional in SPEC) is not built.
 - **A regular car that costs more than its group budget**: the rules do not say who pays the gap, so the system warns and does not offer that car.
 - **The profile editor's group list** is derived from the occupation table rather than `GET /api/groups`.
